@@ -1,4 +1,4 @@
-// NeoBiliLite v3.5.1 宣传图 —— 纯 HTML Canvas 绘制，无外部依赖
+// NeoBiliLite v3.5.2 特色功能宣传图 —— 纯 HTML Canvas 绘制，无外部依赖
 const FONT = '"Noto Sans CJK SC","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif';
 
 function rr(ctx, x, y, w, h, r) {
@@ -138,7 +138,7 @@ function drawBanner() {
   const X = 132;
   pill(ctx, X, 152, 430, 58, 'rgba(255,255,255,0.06)', 'rgba(255,255,255,0.18)');
   ctx.fillStyle = '#FB7299'; ctx.beginPath(); ctx.arc(X + 32, 181, 6, 0, Math.PI * 2); ctx.fill();
-  text(ctx, 'v3.5.1  ·  Android + iOS  ·  开源', X + 52, 190, { size: 25, weight: 600, color: '#B9C6D8' });
+  text(ctx, 'v3.5.2  ·  Android + iOS  ·  开源', X + 52, 190, { size: 25, weight: 600, color: '#B9C6D8' });
 
   const grad = ctx.createLinearGradient(X, 270, X + 900, 460);
   grad.addColorStop(0, '#FFFFFF'); grad.addColorStop(0.55, '#DCE7F7'); grad.addColorStop(1, '#8FA6C8');
@@ -150,16 +150,16 @@ function drawBanner() {
 
   text(ctx, '把 B 站，变成你的学习台', X, 462, { size: 64, weight: 800, color: '#FFFFFF' });
 
-  text(ctx, '学习专注型第三方 B 站客户端  ·  AI 流式总结  ·  思考过程可折叠', X, 542, { size: 30, weight: 500, color: '#A9B7CB' });
-  text(ctx, 'PiliGlass 液态玻璃底栏  ·  BiliLearn 笔记与自测  ·  积分签到', X, 592, { size: 30, weight: 500, color: '#A9B7CB' });
+  text(ctx, 'AI 视频总结 · BiliLearn 笔记自测 · 番茄钟专注 · 多线路 DASH 播放', X, 542, { size: 30, weight: 500, color: '#A9B7CB' });
+  text(ctx, '弹幕样式与屏蔽设置  ·  Free / Plus / Pro 档位与额度进度', X, 592, { size: 30, weight: 500, color: '#A9B7CB' });
 
   const chips = [
-    ['AI 助手 · SSE 流式', '#FB7299'],
-    ['PiliGlass 液态玻璃', '#22D3EE'],
+    ['AI 视频总结 · 流式对话', '#FB7299'],
     ['BiliLearn 笔记自测', '#7C5CFF'],
-    ['DASH 播放 + 弹幕', '#3482FF'],
-    ['番茄钟 · 娱乐模式', '#34C77B'],
-    ['积分签到 · 云端同步', '#F5A623'],
+    ['多线路 DASH 播放', '#3482FF'],
+    ['弹幕设置与屏蔽', '#22D3EE'],
+    ['番茄钟 · 自律模式', '#34C77B'],
+    ['档位额度 · 积分签到', '#F5A623'],
   ];
   let cx = X, cy = 660;
   for (const [label, color] of chips) {
@@ -206,10 +206,10 @@ function drawBanner() {
   const titles = ['高等数学 · 极限与连续', '线代 · 特征值与对角化', '英语长难句 · 拆解训练', '概率论 · 贝叶斯公式', '数据结构 · 图与最短路', '信号系统 · 傅里叶变换'];
   const metas = ['3.2 万播放 · 12:34', '1.8 万播放 · 08:20', '4.1 万播放 · 15:02', '2.6 万播放 · 10:48', '5.5 万播放 · 18:12', '2.2 万播放 · 09:36'];
   const cg = [['#FB7299', '#FFB199'], ['#3482FF', '#22D3EE'], ['#7C5CFF', '#B78CFF'], ['#34C77B', '#B7E36B'], ['#F5A623', '#FFD37A'], ['#22D3EE', '#3482FF']];
-  let cardW = (pw - 60 - 16) / 2, cardH = 210;
-  for (let i = 0; i < 6; i++) {
+  let cardW = (pw - 60 - 16) / 2, cardH = 196;
+  for (let i = 0; i < 4; i++) {
     const col = i % 2, row = Math.floor(i / 2);
-    const x = px + 30 + col * (cardW + 16), y = py + 252 + row * (cardH + 16);
+    const x = px + 30 + col * (cardW + 16), y = py + 246 + row * (cardH + 14);
     rr(ctx, x, y, cardW, cardH, 20); ctx.fillStyle = '#fff'; ctx.fill();
     ctx.save(); rr(ctx, x, y, cardW, cardH, 20); ctx.clip();
     rr(ctx, x, y, cardW, 112, 20);
@@ -228,12 +228,16 @@ function drawBanner() {
     pill(ctx, x + cardW - 70, y + 78, 58, 24, 'rgba(0,0,0,0.45)', null);
     text(ctx, ['12:34', '08:20', '15:02', '10:48', '18:12', '09:36'][i], x + cardW - 41, y + 90, { size: 15, weight: 600, color: '#fff', align: 'center', baseline: 'middle' });
     ctx.restore();
-    fitText(ctx, titles[i], x + 12, y + 140, cardW - 24, 20, 700, '#191919');
-    text(ctx, metas[i], x + 12, y + 168, { size: 15, weight: 500, color: '#8A8F99' });
+    fitText(ctx, titles[i], x + 12, y + 132, cardW - 24, 19, 700, '#191919');
+    text(ctx, metas[i], x + 12, y + 156, { size: 14, weight: 500, color: '#8A8F99' });
     // learned badge
-    rr(ctx, x + 12, y + 178, 74, 22, 11); ctx.fillStyle = 'rgba(251,114,153,0.12)'; ctx.fill();
-    text(ctx, '学习中', x + 49, y + 190, { size: 13, weight: 700, color: '#E45C82', align: 'center', baseline: 'middle' });
+    rr(ctx, x + 12, y + 164, 74, 22, 11); ctx.fillStyle = 'rgba(251,114,153,0.12)'; ctx.fill();
+    text(ctx, '学习中', x + 49, y + 176, { size: 13, weight: 700, color: '#E45C82', align: 'center', baseline: 'middle' });
   }
+  // daily focus strip
+  rr(ctx, px + 30, py + 668, pw - 60, 58, 18); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+  ctx.fillStyle = '#34C77B'; ctx.beginPath(); ctx.arc(px + 54, py + 697, 7, 0, Math.PI * 2); ctx.fill();
+  fitText(ctx, '今日专注 45 分钟 · 连续学习 7 天', px + 72, py + 703, pw - 128, 18, 700, '#191919');
   ctx.restore();
 
   // floating glass dock inside phone
@@ -253,7 +257,7 @@ function drawBanner() {
   ctx.fillStyle = '#FB7299'; ctx.beginPath(); ctx.arc(ax + 34, ay + 42, 6, 0, Math.PI * 2); ctx.fill();
   text(ctx, 'AI 助手', ax + 50, ay + 50, { size: 24, weight: 700, color: '#FFFFFF' });
   pill(ctx, ax + aw - 118, ay + 24, 92, 36, 'rgba(255,255,255,0.08)', 'rgba(255,255,255,0.16)');
-  text(ctx, '已折叠', ax + aw - 72, ay + 42, { size: 17, weight: 600, color: '#C6D2E4', align: 'center', baseline: 'middle' });
+  text(ctx, '用量限额', ax + aw - 72, ay + 42, { size: 17, weight: 600, color: '#C6D2E4', align: 'center', baseline: 'middle' });
 
   const lines = ['先看字幕，再读画面：这节讲极限的 ε-δ 定义…', '关键在“任意 ε > 0，存在 δ > 0”的对应关系…', '求导法则可以统一成链式法则的特例。'];
   lines.forEach((l, i) => {
@@ -306,17 +310,17 @@ function drawFeatures() {
   darkBackdrop(ctx, W, H);
 
   pill(ctx, 112, 74, 286, 52, 'rgba(255,255,255,0.06)', 'rgba(255,255,255,0.16)');
-  text(ctx, 'NEOBILILITE  v3.5.1', 255, 110, { size: 22, weight: 700, color: '#B9C6D8', align: 'center', baseline: 'middle' });
+  text(ctx, 'NEOBILILITE  v3.5.2', 255, 110, { size: 22, weight: 700, color: '#B9C6D8', align: 'center', baseline: 'middle' });
   text(ctx, '一屏看懂 NeoBiliLite', 112, 234, { size: 84, weight: 800, color: '#FFFFFF' });
-  text(ctx, '学习专注 · AI 驱动 · 双端同源 · 液态玻璃 · 可自托管后端', 114, 292, { size: 32, weight: 500, color: '#93A3B9' });
+  text(ctx, '学习专注 · AI 驱动 · 双端同源 · 可自托管后端', 114, 292, { size: 32, weight: 500, color: '#93A3B9' });
 
   const cards = [
-    ['01', 'AI 学习助手', '#FB7299', ['SSE 流式输出，思考过程逐字可见', '正文开始即自动折叠，随时可展开', '多轮对话 · 字幕/画面总结 · 积分透明']],
+    ['01', 'AI 总结与对话', '#FB7299', ['AI 岛一键总结当前视频，生成学习笔记', 'ChatGPT 风格对话，思考过程可折叠', '5 小时 / 每周额度进度一眼可见']],
     ['02', 'BiliLearn 学习闭环', '#7C5CFF', ['视频一键转结构化 Markdown 笔记', 'KaTeX 公式 · 表格 · 时间戳定位', '5 题自测（单选/判断/填空）与笔记库']],
-    ['03', 'PiliGlass 液态玻璃', '#22D3EE', ['1:1 移植 PiliGlass 底栏与弹簧物理', '按压放大 · 胶囊清玻璃透镜折射色散', '跟手拖动 · 水波拉伸 · 橡胶回弹']],
-    ['04', '沉浸式播放器', '#3482FF', ['DASH 优先、durl 兜底的多线路播放', '清晰度 / 分 P / 倍速 / 续播 / 截图', '弹幕分轨避让 · 字幕 · 后台音频']],
-    ['05', '专注与自律', '#34C77B', ['番茄钟 + 每日专注目标', '娱乐模式限时，到点自动上锁', '观看历史 · 学习统计 · 每日签到']],
-    ['06', '双端 + 自托管后端', '#F5A623', ['Android Compose 与 iOS SwiftUI 同源体验', 'Cloudflare Worker + KV 单文件后端', '积分 / 档位 / 额度 / 更新分发一站管理']],
+    ['03', '播放器与弹幕', '#22D3EE', ['WBI + DASH 多清晰度取流，兼容更全', '弹幕设置：区域 / 字号 / 描边 / 类型屏蔽', 'gRPC 分段弹幕 · 多模式渲染与逆向滚动']],
+    ['04', '专注与自律', '#3482FF', ['番茄钟 + 每日专注目标', '娱乐模式限时，到点自动上锁', '观看历史 · 学习统计 · 每日签到']],
+    ['05', '双端 + 自托管后端', '#34C77B', ['Android Compose 与 iOS SwiftUI 同源体验', 'Cloudflare Worker + KV 单文件后端', '用户档位后端可调 · 更新分发一站管理']],
+    ['06', '积分档位与额度', '#F5A623', ['Free / Plus / Pro 三档，默认 Free', '5 小时限额 5/10/25 · 周限额 50/150/250', '签到 5/10/30 积分 · 积分明细透明']],
   ];
   const cw = 536, ch = 292, gapX = 34, gapY = 28;
   const startX = (W - (cw * 3 + gapX * 2)) / 2, startY = 342;

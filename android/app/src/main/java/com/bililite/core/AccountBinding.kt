@@ -93,7 +93,7 @@ object AccountBinding {
      *   - 全角数字：`１２３４５６`
      *   - 主页链接：`https://space.bilibili.com/12345678?spm_id_from=...`
      *   - 只写了链接尾巴：`space.bilibili.com/12345678`
-     * 只接受 1~12 位数字，且不能是 "0"（B 站未登录时 nav 会返回 "0"，
+     * 只接受 1~20 位数字（兼容 B 站新增长 UID），且不能是 "0"（B 站未登录时 nav 会返回 "0"，
      * 历史上就是它把错误账号写进 cloud_mid 的）。
      */
     fun normalizeMid(raw: String): String? {
@@ -111,17 +111,17 @@ object AccountBinding {
         }
         s = sb.toString()
         // 从主页链接里取 path 的数字段
-        val m = Regex("(\\d{1,12})").findAll(s).map { it.value }.toList()
+        val m = Regex("(\\d{1,20})").findAll(s).map { it.value }.toList()
         val isLink = s.contains("/") || s.contains("bilibili.com", true)
         val digits: String = if (isLink) {
             // 链接形态：取最长的一段数字（避免拿到 spm_id 之类）
             m.maxByOrNull { it.length } ?: return null
         } else {
             // 普通输入：整串必须是数字
-            if (!Regex("^\\d{1,12}$").matches(s.replace(" ", ""))) return null
+            if (!Regex("^\\d{1,20}$").matches(s.replace(" ", ""))) return null
             s.replace(" ", "")
         }
-        if (digits.length > 12) return null
+        if (digits.length > 20) return null
         if (digits == "0" || digits.all { it == '0' }) return null
         return digits
     }
@@ -164,7 +164,7 @@ object AccountBinding {
             val mid = normalizeMid(rawMid)
                 ?: return@withContext BindResult.Fail(
                     BindResult.Kind.INVALID_MID,
-                    "UID 应为 1~12 位数字，请检查后重填"
+                    "UID 应为 1~20 位数字，请检查后重填"
                 )
             var name = normalizeName(rawName)
             var face = com.bililite.core.LoginSession.face(ctx)

@@ -1,7 +1,7 @@
 // ============================================================================
 // NeoBiliLite v3.5 — AI 悬浮岛（可拖动 / 可缩放 / 线性透明度 / 视频页常驻）
 // ----------------------------------------------------------------------------
-// 形态一（展开）：PiliGlass 液态玻璃胶囊，一句「不知道上哪节网课？让 Agent 帮你找视频」；
+// 形态一（展开）：PiliGlass 液态玻璃胶囊，一句「一键总结当前视频 · 生成学习笔记」；
 //                顶栏拖动位置、右下角拖动缩放、右上角齿轮展开透明度滑块。
 // 形态二（收起）：54dp PiliGlass 玻璃圆钮，拖动可移动、点击展开。
 //
@@ -345,7 +345,7 @@ private fun AgentIslandExpanded(
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "不知道上哪节网课？",
+                                "一键总结当前视频",
                                 color = C.t1,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -355,14 +355,12 @@ private fun AgentIslandExpanded(
                             Spacer(Modifier.height(2.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "让 Agent 帮你找视频",
+                                    "AI 提炼章节与学习笔记",
                                     color = C.t2,
                                     fontSize = 11.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(Modifier.width(6.dp))
-                                BetaMiniTag()
                             }
                         }
                     }

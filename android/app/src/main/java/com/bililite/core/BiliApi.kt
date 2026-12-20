@@ -9,7 +9,10 @@ import java.net.URLDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import com.bililite.ui.DanmakuItem
+import com.bililite.ui.DanmakuParser
 import java.net.URLEncoder
 import java.util.Locale
 
@@ -503,13 +506,86 @@ class BiliApi(private val ctx: Context) {
      *  ③ durl 为空时才用 DASH，且地址优选非 PCDN 节点、backupUrl 兜底；
      *  ④ 失败时把 B 站的业务错误码翻成人话。
      */
+    /** DASH 轨道列表（video / audio）。 */
+    private fun dashList(dash: JSONObject?, key: String): List<JSONObject> {
+        val a = dash?.optJSONArray(key) ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+    }
+
+    /**
+     * 选视频轨：先按目标清晰度「不高于 qn 的最高档」降级，再按 AVC(7) → HEVC(12) → AV1(13)
+     * 偏好取最高码率——与 PiliGlass 的 findTargetVideo/findVideoByQa 一致。
+     */
+    private fun pickDashVideoTrack(vlist: List<JSONObject>, qn: Int): JSONObject? {
+        if (vlist.isEmpty()) return null
+        val ids = vlist.map { it.optInt("id", 0) }.filter { it > 0 }.distinct().sorted()
+        if (ids.isEmpty()) return vlist.maxByOrNull { it.optLong("bandwidth", 0) }
+        val targetId = if (qn > 0) (ids.lastOrNull { it <= qn } ?: ids.first()) else ids.last()
+        val tier = vlist.filter { it.optInt("id", 0) == targetId }
+        fun best(codec: Int) = tier.filter { it.optInt("codecid", 0) == codec }
+            .maxByOrNull { it.optLong("bandwidth", 0) }
+        return best(7) ?: best(12) ?: best(13)
+            ?: tier.maxByOrNull { it.optLong("bandwidth", 0) }
+    }
+
+    /** 选音频轨：优先 AAC（mp4a.*，Media3 最稳），取最高码率；没有则退回最高码率。 */
+    private fun pickDashAudioTrack(alist: List<JSONObject>): JSONObject? {
+        if (alist.isEmpty()) return null
+        val aac = alist.filter {
+            it.optString("codecs", "").startsWith("mp4a") || it.optInt("codecid", 0) == 0
+        }
+        return (aac.ifEmpty { alist }).maxByOrNull { it.optLong("bandwidth", 0) }
+    }
+
+    private fun dashHasQuality(dash: JSONObject?, qn: Int): Boolean =
+        dashList(dash, "video").any { it.optInt("id", 0) == qn }
+
+    private fun acceptHasQuality(data: JSONObject?, qn: Int): Boolean {
+        val a = data?.optJSONArray("accept_quality") ?: return false
+        return (0 until a.length()).any { a.optInt(it, 0) == qn }
+    }
+
+    private fun mergeDashVideo(target: JSONObject, extra: JSONObject?) {
+        val extraArr = extra?.optJSONArray("video") ?: return
+        val cur = target.optJSONArray("video") ?: JSONArray().also { target.put("video", it) }
+        val seen = HashSet<String>()
+        for (i in 0 until cur.length()) {
+            val o = cur.optJSONObject(i) ?: continue
+            seen.add(o.optInt("id", 0).toString() + ":" + o.optString("codecs", "") + ":" + o.optLong("bandwidth", 0))
+        }
+        for (i in 0 until extraArr.length()) {
+            val o = extraArr.optJSONObject(i) ?: continue
+            val key = o.optInt("id", 0).toString() + ":" + o.optString("codecs", "") + ":" + o.optLong("bandwidth", 0)
+            if (seen.add(key)) cur.put(o)
+        }
+        // PiliGlass 会把补拉到的音频轨也并进来（不同清晰度可能带不同音频）
+        val extraAudio = extra?.optJSONArray("audio")
+        if (extraAudio != null) {
+            val curAudio = target.optJSONArray("audio") ?: JSONArray().also { target.put("audio", it) }
+            val seenA = HashSet<String>()
+            for (i in 0 until curAudio.length()) {
+                val o = curAudio.optJSONObject(i) ?: continue
+                seenA.add(o.optInt("id", 0).toString() + ":" + o.optLong("bandwidth", 0))
+            }
+            for (i in 0 until extraAudio.length()) {
+                val o = extraAudio.optJSONObject(i) ?: continue
+                if (seenA.add(o.optInt("id", 0).toString() + ":" + o.optLong("bandwidth", 0))) curAudio.put(o)
+            }
+        }
+    }
+
+    /**
+     * 解析播放流。v3.5.2：移植 PiliGlass 的取流方式——
+     *  ① 先走 WBI 签名的 `/x/player/wbi/playurl`，`fnval=4048`（含 HDR / 4K / 8K /
+     *     杜比音轨 / AV1 / HEVC）、`fourk=1`、`try_look=1`（免登录 1080P）、`qn=129`
+     *     一次拿全清晰度，缺失清晰度再按目标 qn 补拉并合并（对应 `_supplementVideoQualities`）。
+     *     PiliGlass 能播的 BV1b1XXYqEk2 正是靠 WBI + fnval=4048 + DASH 主源。
+     *  ② 主源固定为 DASH（AVC 优先、AAC 音轨），durl / 旧 playurl 仅作兜底。
+     *  ③ 失败时保留 B 站业务错误码，翻译成人话。
+     */
     suspend fun playStream(bvid: String, cid: Long, qn: Int = 64): StreamInfo {
         ensureBuvid()
         lastApiError = ""
-        // qn=0 表示"自动"清晰度:不指定 qn,由 B 站按账号权限选
-        val qnParam = if (qn > 0) "&qn=$qn" else ""
-        val base = "https://api.bilibili.com/x/player/playurl?bvid=$bvid&cid=$cid$qnParam&fnver=0&fourk=1"
-
         var failCode = 0
         var failMsg = ""
         fun noteError(j: JSONObject?) {
@@ -518,105 +594,111 @@ class BiliApi(private val ctx: Context) {
             if (c != 0 && failCode == 0) { failCode = c; failMsg = j.optString("message", "") }
         }
 
-        // 并发请求:durl(主播放,渐进式 mp4)+ dash(完整清晰度列表 / DASH 兜底)——与官方一致
-        val (durlJ, dashJ) = coroutineScope {
-            val a = async { tryGet("$base&fnval=0&platform=html5") }
-            val b = async { tryGet("$base&fnval=16") }
-            a.await() to b.await()
+        // ---------- 1) PiliGlass 同款：WBI playurl，fnval=4048 ----------
+        val wbiBase = mapOf(
+            "bvid" to bvid,
+            "cid" to cid.toString(),
+            "fnval" to "4048",
+            "fourk" to "1",
+            "fnver" to "0",
+            "try_look" to "1",
+            "gaia_source" to "pre-load",
+            "isGaiaAvoided" to "true",
+            "web_location" to "1315873",
+            "voice_balance" to "1",
+        )
+        var wbiData: JSONObject? = null
+        var wbiDash: JSONObject? = null
+        try {
+            val j = wbiGet("https://api.bilibili.com/x/player/wbi/playurl",
+                wbiBase + ("qn" to "129"), false)
+            noteError(j)
+            if (j.optInt("code", -1) == 0) {
+                wbiData = j.optJSONObject("data")
+                wbiDash = wbiData?.optJSONObject("dash")
+            } else {
+                com.bililite.core.BiliLog.w("PlayUrl", "wbi playurl 失败 bvid=$bvid code=${j.optInt("code")} msg=${j.optString("message")}")
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            com.bililite.core.BiliLog.w("PlayUrl", "wbi playurl 异常 bvid=$bvid: ${e.message}")
         }
-        noteError(durlJ); noteError(dashJ)
-        val d = durlJ?.optJSONObject("data")
-        val dashD = dashJ?.optJSONObject("data")
+        // 目标清晰度不在首批轨道里但接口声明支持 → 按该清晰度补拉一次并合并（PiliGlass 同款）
+        if (wbiDash != null && qn > 0 && !dashHasQuality(wbiDash, qn) && acceptHasQuality(wbiData, qn)) {
+            try {
+                val j2 = wbiGet("https://api.bilibili.com/x/player/wbi/playurl",
+                    wbiBase + ("qn" to qn.toString()), false)
+                if (j2.optInt("code", -1) == 0) {
+                    mergeDashVideo(wbiDash, j2.optJSONObject("data")?.optJSONObject("dash"))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) { }
+        }
 
-        val durlObj = d?.optJSONArray("durl")?.optJSONObject(0)
-        var videoUrl = durlObj?.optString("url", "") ?: ""
+        var videoUrl = ""
         var audioUrl = ""
         var usedDash = false
-        // v1.1.2:收装备用地址（最多 3 个，去重、去掉明显不可达的 PCDN 节点留作最后）
         val backups = LinkedHashSet<String>()
-        durlObj?.optJSONArray("backup_url")?.let { a ->
-            for (i in 0 until a.length()) {
-                val u = a.optString(i, "")
-                if (u.isNotBlank() && u != videoUrl) backups.add(u)
-                if (backups.size >= 3) return@let
+        var metaData: JSONObject? = wbiData
+
+        // WBI DASH 主源
+        val wbiList = dashList(wbiDash, "video")
+        if (wbiList.isNotEmpty()) {
+            val vTrack = pickDashVideoTrack(wbiList, qn)
+            val vUrl = vTrack?.let { pickDashUrl(it) } ?: ""
+            if (vUrl.isNotEmpty()) {
+                val aUrl = pickDashAudioTrack(dashList(wbiDash, "audio"))?.let { pickDashUrl(it) } ?: ""
+                videoUrl = vUrl
+                audioUrl = aUrl
+                usedDash = true
+                backups.add(if (aUrl.isNotEmpty()) "dash:$vUrl|$aUrl" else vUrl)
             }
         }
 
-        // v1.1.3: durl 落在地方运营商节点/PCDN 且没有备用地址时，再取一两次换个节点。
-        //
-        // B 站按请求分配 CDN，每次不同；`cn-jsnt-ct-01-07` 这类单运营商节点在异网下经常
-        // 直接连不上（实测该视频的 backup_url 还是空的，没有退路）。而 upos-* 是全国正式
-        // CDN，通用性好得多。只在「本来就是坏节点」时才多发请求，正常视频不会多这一次。
-        if (videoUrl.isNotEmpty() && backups.isEmpty() && isEdgeNode(videoUrl)) {
-            for (attempt in 1..2) {
-                val o2 = tryGet("$base&fnval=0&platform=html5")
-                    ?.optJSONObject("data")?.optJSONArray("durl")?.optJSONObject(0) ?: continue
-                val u2 = o2.optString("url", "")
-                if (u2.isBlank() || u2 == videoUrl) continue
-                val b2 = ArrayList<String>(3)
-                o2.optJSONArray("backup_url")?.let { a ->
-                    for (i in 0 until a.length()) {
-                        a.optString(i).takeIf { it.isNotBlank() }?.let { b2 += it }
-                        if (b2.size >= 3) return@let
-                    }
-                }
-                val better = when {
-                    !isEdgeNode(u2) -> u2
-                    else -> b2.firstOrNull { !isEdgeNode(it) } ?: ""
-                }
-                if (better.isNotEmpty()) {
-                    com.bililite.core.BiliLog.i("PlayUrl",
-                        "durl 命中边缘节点，已换到正式 CDN(第 $attempt 次)：${better.substringAfter("://").substringBefore('/')}")
-                    videoUrl = better
-                    backups.clear(); backups.addAll(b2.filter { it != better }.take(3))
-                    break
-                }
+        // ---------- 2) 兜底：旧的 durl + fnval=16（WBI 未给到视频时） ----------
+        var dashD: JSONObject? = null
+        if (videoUrl.isEmpty()) {
+            val qnParam = if (qn > 0) "&qn=$qn" else ""
+            val base = "https://api.bilibili.com/x/player/playurl?bvid=$bvid&cid=$cid$qnParam&fnver=0&fourk=1"
+            val (durlJ, dashJ) = coroutineScope {
+                val a = async { tryGet("$base&fnval=0&platform=html5") }
+                val b = async { tryGet("$base&fnval=16") }
+                a.await() to b.await()
             }
-        }
-
-        // DASH 主源：durl 为空，或 durl 落在边缘/单线节点且没有任何好备份时启用。
-        // v2.3 fix: 实测 BV1b9ypz6EFZ —— html5 durl 给 cn-jsnt-ct-01-01（南通电信单线）且
-        // backup_url 为空，换节点重试也拿不到好地址，直连必报 CONNECTION_FAILED。
-        // 这时必须主动改走 DASH 正式 CDN（pickDashUrl 已优先 upos-*），坏 durl 降为兜底。
-        val needDashPrimary = videoUrl.isEmpty() ||
-            (isEdgeNode(videoUrl) && backups.none { !isEdgeNode(it) })
-        if (needDashPrimary) {
+            noteError(durlJ); noteError(dashJ)
+            val d = durlJ?.optJSONObject("data")
+            dashD = dashJ?.optJSONObject("data")
             val dash = dashD?.optJSONObject("dash")
-            if (dash != null) {
-                val vlist = (0 until (dash.optJSONArray("video")?.length() ?: 0))
-                    .mapNotNull { i -> dash.optJSONArray("video")?.optJSONObject(i) }
-                // v1.2.0 fix: 按目标清晰度降级匹配(不高于 qn 的最高档)，再 AVC 优先
-                val notHigher = if (qn > 0) vlist.filter { it.optInt("id", 0) <= qn } else vlist
-                val pool = notHigher.ifEmpty { vlist }
-                val bestId = pool.maxOfOrNull { it.optInt("id", 0) } ?: 0
-                val tier = pool.filter { it.optInt("id", 0) == bestId }
-                val avc = tier.filter { it.optInt("codecid", 0) == 7 }
-                    .maxByOrNull { it.optLong("bandwidth", 0) }
-                val hevc = tier.filter { it.optInt("codecid", 0) == 12 }
-                    .maxByOrNull { it.optLong("bandwidth", 0) }
-                val pick = avc ?: hevc ?: tier.maxByOrNull { it.optLong("bandwidth", 0) }
-                val dashVideo = pick?.let { pickDashUrl(it) } ?: ""
-
-                val audios = mutableListOf<JSONObject>()
-                dash.optJSONArray("audio")?.let { a ->
-                    for (i in 0 until a.length()) a.optJSONObject(i)?.let { audios += it }
-                }
-                val dashAudio = audios.maxByOrNull { it.optLong("bandwidth", 0) }
-                    ?.let { pickDashUrl(it) } ?: ""
-
-                if (dashVideo.isNotEmpty()) {
-                    val badDurl = videoUrl.takeIf { it.isNotEmpty() && isEdgeNode(it) }
-                    videoUrl = dashVideo
-                    audioUrl = dashAudio
-                    usedDash = true
-                    // 兜底链顺序：先 DASH 组合（稳），坏 durl 放最后（DASH 也挂时还能试）
-                    backups.add(if (dashAudio.isNotEmpty()) "dash:$dashVideo|$dashAudio" else dashVideo)
-                    if (badDurl != null) backups.add(badDurl)
-                    com.bililite.core.BiliLog.i("PlayUrl",
-                        if (needDashPrimary && dashVideo != "") "主源切换 DASH 正式 CDN(规避边缘节点)"
-                        else "durl 为空，启用 DASH 分离流")
+            val dashList2 = dashList(dash, "video")
+            if (dashList2.isNotEmpty()) {
+                val vTrack = pickDashVideoTrack(dashList2, qn)
+                val vUrl = vTrack?.let { pickDashUrl(it) } ?: ""
+                if (vUrl.isNotEmpty()) {
+                    val aUrl = pickDashAudioTrack(dashList(dash, "audio"))?.let { pickDashUrl(it) } ?: ""
+                    videoUrl = vUrl; audioUrl = aUrl; usedDash = true
+                    backups.add(if (aUrl.isNotEmpty()) "dash:$vUrl|$aUrl" else vUrl)
                 }
             }
+            val durlObj = d?.optJSONArray("durl")?.optJSONObject(0)
+            var durlUrl = durlObj?.optString("url", "") ?: ""
+            durlObj?.optJSONArray("backup_url")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val u = a.optString(i, "")
+                    if (u.isNotBlank() && u != durlUrl) backups.add(u)
+                    if (backups.size >= 5) break
+                }
+            }
+            // durl 只在 DASH 不可用时作为主源；否则排在 DASH 后当备用
+            if (durlUrl.isNotBlank() && videoUrl.isEmpty()) {
+                videoUrl = durlUrl
+                audioUrl = ""
+                usedDash = false
+            } else if (durlUrl.isNotBlank()) {
+                backups.add(durlUrl)
+            }
+            if (metaData == null) metaData = dashD ?: d
         }
 
         if (videoUrl.isEmpty()) {
@@ -625,23 +707,25 @@ class BiliApi(private val ctx: Context) {
             com.bililite.core.BiliLog.e("PlayUrl", "获取播放地址失败 bvid=$bvid cid=$cid qn=$qn → $lastApiError")
         } else {
             com.bililite.core.BiliLog.i("PlayUrl", "获取播放地址成功 bvid=$bvid cid=$cid qn=$qn " +
-                "类型=${if (usedDash) "DASH分离流(兜底)" else "durl渐进流"}")
+                "类型=${if (usedDash) "DASH(WBI/PiliGlass)" else "durl兜底"}")
         }
 
-        // 清晰度列表统一取 DASH 响应(完整);DASH 缺失时退回 durl 响应
+        // 清晰度列表：WBI 的 accept_quality/support_formats 优先
         fun parseQ(src: JSONObject?): List<Int> = src?.optJSONArray("accept_quality")?.let { a ->
             (0 until a.length()).map { i -> a.optInt(i) }
         } ?: emptyList()
         fun parseDesc(src: JSONObject?): List<String> = src?.optJSONArray("accept_description")?.let { a ->
             (0 until a.length()).map { i -> a.optString(i) }
         } ?: emptyList()
-        val acceptQuality = parseQ(dashD).ifEmpty { parseQ(d) }
-        val acceptDesc = parseDesc(dashD).ifEmpty { parseDesc(d) }
-        val qualities = dashD?.optJSONArray("support_formats")?.let { a ->
+        val acceptQuality = parseQ(metaData).ifEmpty { parseQ(wbiData) }
+        val acceptDesc = parseDesc(metaData).ifEmpty { parseDesc(wbiData) }
+        val qualities = metaData?.optJSONArray("support_formats")?.let { a ->
             (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.optInt("quality", 0) }
         } ?: emptyList()
+        val dashSrc = if (usedDash && audioUrl.isNotEmpty()) "dash:$videoUrl|$audioUrl"
+                      else if (usedDash) videoUrl else ""
         return StreamInfo(videoUrl, audioUrl, qualities, acceptQuality, acceptDesc, backups.toList(),
-            dashSrc = dashSrcOf(dashD, qn))
+            dashSrc = dashSrc)
     }
 
     /** 兼容旧调用:返回 "dash:video|audio"(无音频时只返回 video url)。 */
@@ -886,6 +970,94 @@ class BiliApi(private val ctx: Context) {
                   "platform" to "web"), false)
 
     // ---------- v2.5: 弹幕 / 评论 / 推荐 / 每周必看 ----------
+    /**
+     * v3.5.2：PiliGlass 同款 gRPC 分段弹幕。
+     *
+     * 按 6 分钟一段请求 `DmSegMobile`（oid=cid, type=1, segmentIndex），
+     * 解析 DanmakuElem（progress 毫秒、mode、color、midHash、content）。
+     * UP 主判定用 mid 的 CRC32 十六进制与 midHash 比较（与 PiliGlass 一致）。
+     * 任一段失败/为空时回退旧的 XML 弹幕接口，保证画面不会没弹幕。
+     */
+    suspend fun danmakuItems(cid: Long, upMid: String, durationSec: Int = 0): List<DanmakuItem> {
+        if (cid <= 0L) return emptyList()
+        val total = if (durationSec > 0) ((durationSec + 359) / 360).coerceIn(1, 60) else 12
+        val upHash = DanmakuGrpc.crc32Hex(upMid)
+        val acc = ArrayList<DanmakuItem>(512)
+        fun add(res: Pair<List<GrpcDanmaku>, Int>?) {
+            res?.first?.forEach { e ->
+                acc.add(
+                    DanmakuItem(
+                        timeSec = (e.progressMs / 1000).coerceAtLeast(0),
+                        text = e.content,
+                        uid = e.midHash,
+                        isUp = upHash.isNotEmpty() && e.midHash.equals(upHash, ignoreCase = true),
+                        color = e.color and 0xFFFFFF,
+                        mode = e.mode,
+                    )
+                )
+            }
+        }
+        val first = runCatching { danmakuGrpcSegment(cid, 1) }.getOrNull()
+        if (first != null) {
+            add(first)
+            val rest = (2..total).toList().chunked(4)
+            for (chunk in rest) {
+                val res = coroutineScope {
+                    chunk.map { seg ->
+                        async(Dispatchers.IO) {
+                            runCatching { danmakuGrpcSegment(cid, seg) }.getOrNull()
+                        }
+                    }.awaitAll()
+                }
+                res.forEach { add(it) }
+            }
+            if (acc.isNotEmpty()) return acc.sortedBy { it.timeSec }
+        }
+        return runCatching { DanmakuParser.parse(danmakuXml(cid), upMid) }.getOrDefault(emptyList())
+    }
+
+    /** 单段 gRPC 弹幕请求。失败返回 null，由 [danmakuItems] 决定回退。 */
+    suspend fun danmakuGrpcSegment(cid: Long, segmentIndex: Int): Pair<List<GrpcDanmaku>, Int>? =
+        withContext(Dispatchers.IO) {
+            ensureLoggedIn()
+            val conn = URL("https://app.bilibili.com/bilibili.community.service.dm.v1.DM/DmSegMobile")
+                .openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = "POST"
+                conn.doOutput = true
+                conn.connectTimeout = 8000
+                conn.readTimeout = 12000
+                conn.setRequestProperty("Content-Type", "application/grpc")
+                conn.setRequestProperty("TE", "trailers")
+                conn.setRequestProperty("Grpc-Encoding", "gzip")
+                conn.setRequestProperty("Grpc-Accept-Encoding", "gzip")
+                conn.setRequestProperty("User-Agent", UA)
+                conn.setRequestProperty("Referer", "https://www.bilibili.com/")
+                conn.setRequestProperty("Origin", "https://www.bilibili.com")
+                val fc = fullCookie()
+                if (fc.isNotEmpty()) conn.setRequestProperty("Cookie", fc)
+                conn.outputStream.use { it.write(DanmakuGrpc.encodeRequest(cid, segmentIndex)) }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    com.bililite.core.BiliLog.w("Danmaku", "gRPC HTTP $code cid=$cid seg=$segmentIndex")
+                    return@withContext null
+                }
+                val bytes = conn.inputStream.use { it.readBytes() }
+                val parsed = DanmakuGrpc.parseReply(bytes)
+                if (parsed == null) {
+                    com.bililite.core.BiliLog.w("Danmaku", "gRPC 解析失败 cid=$cid seg=$segmentIndex len=${bytes.size}")
+                }
+                parsed
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                com.bililite.core.BiliLog.w("Danmaku", "gRPC 请求失败 cid=$cid seg=$segmentIndex: ${e.message}")
+                null
+            } finally {
+                try { conn.disconnect() } catch (_: Exception) { }
+            }
+        }
+
     /**
      * 弹幕列表（XML 协议）。
      *

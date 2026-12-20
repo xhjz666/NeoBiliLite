@@ -44,6 +44,8 @@ data class DanmakuItem(
     val uid: String,
     val isUp: Boolean,
     val color: Int,
+    /** 弹幕模式：1/2/3 滚动，4 底部，5 顶部，6 逆向滚动，7 高级，8/9 代码/自定义。 */
+    val mode: Int = 1,
 )
 
 /** 楼中楼的一条回复。v3.3.0：B 站列表接口本来就会带前几条回复，直接展示。 */
@@ -89,6 +91,7 @@ object DanmakuParser {
             val text = unescape(m.groupValues[2]).trim()
             if (text.isEmpty()) continue
             val color = attrs.getOrNull(3)?.toIntOrNull() ?: 0xFFFFFF
+            val mode = attrs.getOrNull(1)?.toIntOrNull() ?: 1
             out.add(
                 DanmakuItem(
                     timeSec = sec.toInt().coerceAtLeast(0),
@@ -96,6 +99,7 @@ object DanmakuParser {
                     uid = uid,
                     isUp = upMid.isNotBlank() && uid == upMid,
                     color = color,
+                    mode = mode,
                 )
             )
         }

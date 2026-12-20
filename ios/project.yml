@@ -24,7 +24,7 @@ targets:
       path: NeoBiliLite/Info.plist
       properties:
         CFBundleDisplayName: NeoBiliLite
-        CFBundleShortVersionString: "3.5.1"
+        CFBundleShortVersionString: "3.5.2"
         CFBundleVersion: "40"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
@@ -49,7 +49,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.bililite.ai
         PRODUCT_NAME: NeoBiliLite
         MARKETING_VERSION: "3.5.1"
-        CURRENT_PROJECT_VERSION: "40"
+        CURRENT_PROJECT_VERSION: "41"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1,2"

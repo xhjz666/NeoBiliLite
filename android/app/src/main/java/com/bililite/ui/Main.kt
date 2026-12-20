@@ -440,8 +440,7 @@ private fun BiliAppContent() {
         GlassNavItem("BiliLearn", Icons.Filled.School),
         GlassNavItem("我的", Icons.Filled.Person)
     )
-    // v2.0 feat: Agent 找课全屏页；游客点击时改用登录提示
-    var showAgent by rememberSaveable { mutableStateOf(false) }
+    // v3.5.2: Agent 找课页已移除，AI 岛改为「总结当前视频」
     var showAiLoginPrompt by rememberSaveable { mutableStateOf(false) }
     val tabState = rememberSaveableStateHolder()
     var updateNotes by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -512,7 +511,7 @@ private fun BiliAppContent() {
             title = { Text("AI 功能需要登录") },
             text = {
                 Text(
-                    "AI 找课、AI 笔记、AI 总结、AI 字幕都需要先登录 B 站账号。\n\n" +
+                    "AI 总结、AI 笔记、AI 字幕都需要先登录 B 站账号。\n\n" +
                         "游客模式可以看视频、管理订阅、使用番茄钟，但 AI 请求需要账号身份与用量统计，" +
                         "因此不对游客开放。",
                     fontSize = 13.sp, color = C.t1, lineHeight = 20.sp
@@ -542,7 +541,6 @@ private fun BiliAppContent() {
         when {
             viewingUp != null -> viewingUp = null
             playing != null -> playing = null
-            showAgent -> showAgent = false
             showAiNotesLibrary -> showAiNotesLibrary = false
             tab != 0 -> tab = 0
             else -> {
@@ -635,8 +633,7 @@ private fun BiliAppContent() {
                         onOpenUp = { mid, name, face -> viewingUp = UpTarget(mid, name, face) },
                         islandState = islandState,
                         onIslandOpen = {
-                            if (guestMode) showAiLoginPrompt = true
-                            else { playing = null; showAgent = true }
+                            if (guestMode) { showAiLoginPrompt = true; false } else true
                         },
                         onBack = ::navigateBack, durationSec = v.durationSec,
                         playCount = v.playCount, pubdate = v.pubdate,
@@ -681,24 +678,6 @@ private fun BiliAppContent() {
             }
             return@Box
         }
-        if (showAgent) {
-            PageEnter {
-                com.bililite.ainotes.AgentScreen(
-                    vm = vm,
-                    isGuest = guestMode,
-                    onDismiss = ::navigateBack,
-                    onPlay = { v, list ->
-                        // v2.0 feat: 不关闭 Agent 页。播放器返回后回到上次的搜索结果（AgentSession 保留）
-                        playing = PlaybackEntry(PlayReq(v, list))
-                    },
-                    onNeedLogin = {
-                        showAgent = false
-                        showAiLoginPrompt = true
-                    }
-                )
-            }
-            return@Box
-        }
         if (showAiNotesLibrary) {
             PageEnter {
                 com.bililite.ainotes.AiNotesLibraryScreen(onDismiss = ::navigateBack)
@@ -712,8 +691,8 @@ private fun BiliAppContent() {
                         onPlay = { video, list -> playing = PlaybackEntry(PlayReq(video, list)) },
                         isTablet = wide, listState = homeListState, gridState = homeGridState,
                         onOpenAgent = {
-                            // v2.0 fix: 游客不能使用任何 AI 功能
-                            if (guestMode) showAiLoginPrompt = true else showAgent = true
+                            // v3.5.2: 游客不能使用 AI 功能；非游客跳到 BiliLearn 选视频总结
+                            if (guestMode) showAiLoginPrompt = true else tab = 4
                         })
                     // v3.1.0：截图升为一级分栏。按视频分组，点缩略图直接跳回当时进度。
                     1 -> ScreenshotGalleryScreen(
@@ -789,7 +768,7 @@ private fun BiliAppContent() {
                 AgentIslandOverlay(
                     state = islandState,
                     onOpenAgent = {
-                        if (guestMode) showAiLoginPrompt = true else showAgent = true
+                        if (guestMode) showAiLoginPrompt = true else tab = 4
                     },
                 )
             }

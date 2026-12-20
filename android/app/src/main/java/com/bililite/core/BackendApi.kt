@@ -727,7 +727,7 @@ object BackendApi {
     ): JSONObject = withContext(Dispatchers.IO) {
         val body = JSONObject().put("pin1", pin1).put("pin2", pin2).put("pin3", pin3)
         val raw = uidOrMid.trim()
-        if (raw.matches(Regex("^\\d{3,12}$"))) body.put("mid", raw) else body.put("uid", raw)
+        if (raw.matches(Regex("^\\d{1,20}$")) && !raw.all { it == '0' }) body.put("mid", raw) else body.put("uid", raw)
         val json = call(ctx, "/api/pin/login", M.POST, body, auth = false)
         // 换回 cookie：后端可能直接下发 cookie，或下发 token 后再取
         val d = json.optJSONObject("data") ?: json

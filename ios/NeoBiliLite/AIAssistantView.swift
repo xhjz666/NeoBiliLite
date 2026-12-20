@@ -177,16 +177,18 @@ struct AIAssistantView: View {
     @ViewBuilder
     private func messageView(_ m: ChatMessage) -> some View {
         if m.role == "user" {
+            // v3.5.2: ChatGPT 风格——用户消息右侧浅色圆角气泡
             HStack {
                 Spacer(minLength: 42)
                 Text(m.content)
                     .font(.system(size: 14))
-                    .foregroundStyle(C.onBrand)
-                    .padding(.horizontal, 13)
+                    .foregroundStyle(C.t1)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(C.brand, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(C.brand.opacity(0.16), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         } else {
+            // v3.5.2: 助手回复无边框纯文本排版
             VStack(alignment: .leading, spacing: 8) {
                 if !m.thinking.isEmpty {
                     thinkingBlock(text: m.thinking, isLive: false, id: m.id)
@@ -195,13 +197,8 @@ struct AIAssistantView: View {
                     MarkdownView(markdown: m.content)
                 }
             }
-            .padding(12)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(C.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(C.line.opacity(0.6), lineWidth: 0.8)
-            )
         }
     }
 

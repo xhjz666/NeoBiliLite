@@ -206,7 +206,7 @@ final class BackendApi {
     func pinLogin(uidOrMid: String, pin1: String, pin2: String, pin3: String) async throws {
         var body: JSON = ["pin1": pin1, "pin2": pin2, "pin3": pin3]
         let raw = uidOrMid.trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.range(of: "^\\d{3,12}$", options: .regularExpression) != nil {
+        if raw.range(of: "^\\d{1,20}$", options: .regularExpression) != nil && !raw.allSatisfy({ $0 == "0" }) {
             body["mid"] = raw
         } else {
             body["uid"] = raw

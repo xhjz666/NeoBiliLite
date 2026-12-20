@@ -160,7 +160,7 @@ async function render() {
       (d.items.length ? d.items.map(x => '<tr><td>' + (x.name ? '<b>' + x.name + '</b>' : '<span class="dim">' + (x.mid || '\uFF08\u672A\u547D\u540D\uFF09') + '</span>') +
         (x.mid ? ' <span class="dim">B\u7AD9:' + x.mid + '</span>' : '') +
         ' <button class="mini ghost" onclick="nameUser(&quot;' + x.uid + '&quot;)">\u547D\u540D</button></td>' +
-        '<td class="dim">' + x.uid.slice(0, 8) + '\u2026</td><td>' + (x.tier || 'free') + ' <button class="mini ghost" onclick="setTier(&quot;' + x.uid + '&quot;)">改档</button></td><td>' + x.credits + '</td><td>' + x.streak + '</td><td class="dim">' + (x.lastCheck || '\u2014') + '</td><td><button class="mini ghost" onclick="grantCred(&quot;' + x.uid + '&quot;)">\u53D1/\u6263\u79EF\u5206</button></td></tr>').join('') : '<tr><td colspan="7" class="dim">\u6682\u65E0\u7528\u6237</td></tr>') + '</table></div>';
+        '<td class="dim">' + x.uid.slice(0, 8) + '\u2026</td><td><select onchange="setTierValue(&quot;' + x.uid + '&quot;, this.value)"><option value="free"' + ((x.tier || 'free') === 'free' ? ' selected' : '') + '>free</option><option value="plus"' + ((x.tier || 'free') === 'plus' ? ' selected' : '') + '>plus</option><option value="pro"' + ((x.tier || 'free') === 'pro' ? ' selected' : '') + '>pro</option></select></td><td>' + x.credits + '</td><td>' + x.streak + '</td><td class="dim">' + (x.lastCheck || '\u2014') + '</td><td><button class="mini ghost" onclick="grantCred(&quot;' + x.uid + '&quot;)">\u53D1/\u6263\u79EF\u5206</button></td></tr>').join('') : '<tr><td colspan="7" class="dim">\u6682\u65E0\u7528\u6237</td></tr>') + '</table></div>';
   }
   if (tab === 'stor') {
     const [d, rulesRes, filesRes] = await Promise.all([api('/api/admin/storages'), api('/api/admin/dispatch-rules'), api('/api/admin/files').catch(() => ({ items: [] }))]);
@@ -277,10 +277,14 @@ async function grantCred(uid) {
   await api('/api/admin/users', 'POST', { uid, credits: v, reason: v < 0 ? 'admin_deduct' : 'admin' });
   toast(v < 0 ? '\u5DF2\u6263\u9664' : '\u5DF2\u53D1\u653E'); render();
 }
-async function setTier(uid) {
-  const t = prompt('设置档位：free / plus / pro', 'free'); if (!t) return;
-  await api('/api/admin/users', 'POST', { uid, tier: t.trim().toLowerCase() });
-  toast('档位已更新'); render();
+async function setTierValue(uid, t) {
+  const v = String(t || '').trim().toLowerCase();
+  if (!['free', 'plus', 'pro'].includes(v)) return toast('档位仅支持 free / plus / pro');
+  try {
+    await api('/api/admin/users', 'POST', { uid, tier: v });
+    toast('档位已更新为 ' + v);
+  } catch (e) { toast('改档失败：' + ((e && e.message) || '网络错误')); }
+  render();
 }
 async function nameUser(uid) {
   const n = prompt('\u8BBE\u7F6E\u7528\u6237\u540D/\u5907\u6CE8\uFF08\u5982\uFF1A\u6211\u7684\u5E73\u677F\uFF09'); if (n === null) return;
@@ -345,9 +349,9 @@ var STREAK7 = 2e4;
 // v3.5.1: 与客户端 core/UserTier.kt 同一张档位表（单位：毫积分，1000 = 1 积分）。
 // 客户端只做展示，真实额度/限额必须由后端根据 user:<uid>.tier 判定，避免改客户端白嫖。
 var TIER_TABLE = {
-  free: { monthly: 50_000, checkin: 5_000, fiveHour: 5_000, week: 45_000 },
-  plus: { monthly: 150_000, checkin: 10_000, fiveHour: 10_000, week: 90_000 },
-  pro: { monthly: 250_000, checkin: 25_000, fiveHour: 25_000, week: 225_000 }
+  free: { monthly: 50_000, checkin: 5_000, fiveHour: 5_000, week: 50_000 },
+  plus: { monthly: 150_000, checkin: 10_000, fiveHour: 10_000, week: 150_000 },
+  pro: { monthly: 250_000, checkin: 30_000, fiveHour: 25_000, week: 250_000 }
 };
 function tierName(raw) {
   const t = String(raw || "free").trim().toLowerCase();
@@ -695,7 +699,7 @@ var worker_default = {
       if (p === "/api/user/register" && m === "POST") {
         const b = await readJson(request);
         const mid = b.mid;
-        if (!/^\d{3,12}$/.test(String(mid || ""))) return err("mid \u4E0D\u5408\u6CD5");
+        if (!/^\d{1,20}$/.test(String(mid || "")) || /^0+$/.test(String(mid || ""))) return err("mid \u4E0D\u5408\u6CD5");
         const salt = await secret("salt", "bililite-salt");
         const uid = (await hmacHex(salt, String(mid))).slice(0, 24);
         const tok = hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -723,7 +727,7 @@ var worker_default = {
         const b = await readJson(request);
         const prof = await kvGet("user:" + uid) || { uid };
         if (typeof b.name === "string" && b.name.trim()) prof.name = b.name.trim().slice(0, 64);
-        if (b.mid && /^\d{3,12}$/.test(String(b.mid))) prof.mid = String(b.mid);
+        if (b.mid && /^\d{1,20}$/.test(String(b.mid)) && !/^0+$/.test(String(b.mid))) prof.mid = String(b.mid);
         prof.lastSeen = nowSec();
         await kvPut("user:" + uid, prof);
         return ok({ ok: true });

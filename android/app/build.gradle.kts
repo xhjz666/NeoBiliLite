@@ -9,7 +9,7 @@ android {
     compileSdk = 36
     buildToolsVersion = "36.0.0"
     defaultConfig { applicationId = "com.bililite.ai"; minSdk = 24; targetSdk = 35
-        versionCode = 40; versionName = "3.5.1" }
+        versionCode = 41; versionName = "3.5.2" }
     // v2.0 打包：签名信息从 Gradle 属性读取（可放 ~/.gradle/gradle.properties），
     // 未提供时 release 回退到 debug 签名，保证任何人拉下源码都能直接构建。
     val releaseStore = (project.findProperty("NEOBILI_STORE_FILE") as String?)

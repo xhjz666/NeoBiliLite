@@ -1,13 +1,13 @@
 # 第三方声明 / Third-Party Notices
 
 NeoBiliLite 在设计与实现过程中参考、借鉴并移植了以下开源项目的思路或代码。
-其中 PiliGlass 的液态玻璃底栏（弹簧物理、按压放大、透镜胶囊、拖动水波与橡胶拉伸）被
-移植到本项目的 Android（Kotlin / Jetpack Compose）与 iOS（SwiftUI）实现中，
+其中 PiliGlass 的液态玻璃底栏（弹簧物理、按压放大、透镜胶囊、拖动水波与橡胶拉伸）与
+视频取流、gRPC 分段弹幕、弹幕设置/渲染逻辑被移植到本项目的 Android（Kotlin / Jetpack Compose）与 iOS（SwiftUI）实现中，
 因此本项目整体以 **GPL-3.0-or-later** 协议开源（见 `LICENSE`）。
 
 | 项目 | 作者/仓库 | 协议 | 在本项目中的使用 |
 |---|---|---|---|
-| PiliGlass | Xstars3279 · https://github.com/Xstars3279/PiliGlass | GPL-3.0-or-later | 液态玻璃底栏的交互、弹簧参数、材质与几何移植到 `android/.../ui/PiliGlassDock.kt` 与 `ios/NeoBiliLite/Components.swift`（`GlassDock`）及 `core/glass/LiquidGlass.kt` 内阴影实现 |
+| PiliGlass | Xstars3279 · https://github.com/Xstars3279/PiliGlass | GPL-3.0-or-later | 液态玻璃底栏的交互、弹簧参数、材质与几何移植到 `android/.../ui/PiliGlassDock.kt` 与 `ios/NeoBiliLite/Components.swift`（`GlassDock`）、`core/glass/LiquidGlass.kt`；播放取流（WBI playurl + DASH 补拉）与 gRPC 分段弹幕、弹幕设置/渲染移植到 `BiliApi.kt` / `BiliApi.swift`、`DanmakuGrpc.kt`、`DanmakuSettings.kt`、`DanmakuOverlay.kt` |
 | PiliPlus / PiliPalaX / pilipala | bggRGjQaUbCoE · https://github.com/bggRGjQaUbCoE/PiliPlus | GPL-3.0 | PiliGlass 的上游项目（PiliPlus → PiliPalaX → pilipala），本次未直接复制其代码，按 GPL-3.0 组合要求保留致谢 |
 | prism_ui | chen08209 · https://github.com/chen08209/prism_ui | GPL-3.0 | PiliGlass 底栏指示块弹簧、拉伸、回弹与橡胶带曲线的来源，本项目经由 PiliGlass 移植 |
 | SukiSU-Ultra | https://github.com/SukiSU-Ultra/SukiSU-Ultra | GPL-3.0 | PiliGlass 液态玻璃底栏的 Flutter/GLSL 前身，本项目经由 PiliGlass 移植 |

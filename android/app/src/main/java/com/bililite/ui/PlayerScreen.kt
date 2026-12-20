@@ -152,7 +152,7 @@ fun PlayerScreen(
     upId: String = "",
     onOpenUp: (String, String, String) -> Unit = { _, _, _ -> },
     islandState: AgentIslandState? = null,
-    onIslandOpen: () -> Unit = {},
+    onIslandOpen: () -> Boolean = { true },
     // v2.8.0: 截图。screenshots 为当前视频的截图记录（截图分栏展示），
     // onAddScreenshot 在截图落盘后由播放器回调（外层负责入库），
     // onDeleteScreenshot 删除一条记录（外层负责删文件 + 数据库）。
@@ -176,6 +176,8 @@ fun PlayerScreen(
     var aiDialogLaunch by remember(bvid) { mutableStateOf<com.bililite.ainotes.AiNotesLaunch?>(null) }
     // v3.0.0: BiliLearn 学习页（教材精编笔记 / 自测 / 脑图 / 复盘 / 答疑）
     var learnOpen by remember(bvid) { mutableStateOf(false) }
+    // v3.5.2: AI 岛点击 → 一键总结当前视频（不再跳 Agent 找课）
+    var learnSummaryReq by remember(bvid) { mutableIntStateOf(0) }
     var learnTranscript by remember(bvid) { mutableStateOf("") }
     val pref = remember(ctx) { ctx.getSharedPreferences("bililite_pref", Context.MODE_PRIVATE) }
     var autoNext by remember { mutableStateOf(pref.getBoolean("auto_next", true)) }
@@ -322,7 +324,8 @@ fun PlayerScreen(
             // v3.0.0: 打开 BiliLearn 学习页
             onOpenLearn = { transcript -> learnTranscript = transcript; learnOpen = true },
             upMid = upMid,
-            funMode = funMode)
+            funMode = funMode,
+            summaryTrigger = learnSummaryReq)
     })
     val movablePlayer = remember(bvid) { movableContentOf { playerContent.value() } }
     val seasons = seasonVideos.ifEmpty { playlist }
@@ -373,7 +376,7 @@ fun PlayerScreen(
             },
             // v2.5: 弹幕 / 评论
             api = api, videoAid = videoAid, danmakuCid = curCid, upMid = upMid,
-            funMode = funMode,
+            funMode = funMode, durationSec = durationSec,
             onOpenUp = { if (ownerMid.isNotBlank()) onOpenUp(ownerMid, upName, upFace) },
             onSeekTo = { sec -> if (curCid > 0L) selectPage(curCid, sec * 1000L) })
     }
@@ -401,7 +404,7 @@ fun PlayerScreen(
                 if (islandState != null && !learnOpen) {
                     AgentIslandOverlay(
                         state = islandState,
-                        onOpenAgent = onIslandOpen,
+                        onOpenAgent = { if (onIslandOpen()) learnSummaryReq++ },
                     )
                 }
                 aiDialogLaunch?.let { launch ->
@@ -553,7 +556,7 @@ private fun InfoPanel(
     onDeleteScreenshot: (Screenshot) -> Unit = {},
     // v2.5：弹幕 / 评论。danmakuCid 为空表示还没解析出分P，面板会提示等待。
     api: BiliApi, videoAid: Long, danmakuCid: Long, upMid: String,
-    funMode: Boolean,
+    funMode: Boolean, durationSec: Int = 0,
     onScreenshotSeek: (Screenshot) -> Unit,
     onSeekTo: (Int) -> Unit,
     onOpenUp: () -> Unit = {},
@@ -581,8 +584,9 @@ private fun InfoPanel(
         danmakuLoading = true
         danmakuErr = ""
         try {
-            val xml = withContext(kotlinx.coroutines.Dispatchers.IO) { api.danmakuXml(danmakuCid) }
-            danmaku = DanmakuParser.parse(xml, upMid)
+            danmaku = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                api.danmakuItems(danmakuCid, upMid, durationSec)
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1013,7 +1017,9 @@ private fun Player(
     // v3.2.0: 画面弹幕要判断「是不是 UP 主发的」，所以要拿到 UP 的 mid
     upMid: String = "",
     // v3.4.0：娱乐模式下整块 AI 关闭（总结 / 答疑 / 字幕识别都不给）
-    funMode: Boolean = false
+    funMode: Boolean = false,
+    // v3.5.2：外部（AI 岛）请求触发一键学习总结
+    summaryTrigger: Int = 0
 ) {
     val ctx = LocalContext.current
     val latestCid by rememberUpdatedState(cid)
@@ -1173,15 +1179,27 @@ private fun Player(
     var danmakuEveryone by remember {
         mutableStateOf(ctx.getSharedPreferences("bililite_pref", Context.MODE_PRIVATE).getBoolean("danmaku_everyone", true))
     }
+    // v3.5.2：PiliGlass 同款弹幕设置（显示区域/透明度/字号/字重/描边/时长/行高/屏蔽类型）
+    var dmConfig by remember { mutableStateOf(DanmakuConfigStore.load(ctx)) }
+    var showDmSettings by remember { mutableStateOf(false) }
     LaunchedEffect(cid, danmakuOn) {
         if (!danmakuOn || cid <= 0L) return@LaunchedEffect
         danmakuAll = runCatching {
-            withContext(Dispatchers.IO) { api.danmakuXml(cid) }
-        }.map { xml -> withContext(Dispatchers.Default) { DanmakuParser.parse(xml, upMid) } }
-            .getOrElse { e ->
-                com.bililite.core.BiliLog.w("Danmaku", "画面弹幕加载失败 cid=$cid: ${e.message}")
-                emptyList()
-            }
+            withContext(Dispatchers.IO) { api.danmakuItems(cid, upMid, videoDurSec) }
+        }.getOrElse { e ->
+            com.bililite.core.BiliLog.w("Danmaku", "画面弹幕加载失败 cid=$cid: ${e.message}")
+            emptyList()
+        }
+    }
+    if (showDmSettings) {
+        DanmakuSettingsDialog(
+            initial = dmConfig,
+            onChange = { c ->
+                dmConfig = c
+                DanmakuConfigStore.save(ctx, c)
+            },
+            onDismiss = { showDmSettings = false },
+        )
     }
     var currentSubtitle by remember { mutableStateOf("") }
     // v0.4.13: 上次合法播放位置(毫秒),currentPosition 异常时沿用,避免字幕乱跳
@@ -2002,6 +2020,45 @@ private fun Player(
         return subtitleCues.isNotEmpty()
     }
 
+    // v3.5.2：一键学习总结（AI 岛 / BiliLearn 统一入口）
+    fun triggerLearnSummary() {
+        if (funMode) { aiHint = "娱乐模式下不提供 AI 功能，切回首页看视频即可使用"; return }
+        exo.pause()
+        aiHint = "正在准备字幕…"
+        aiSummaryJob?.cancel()
+        aiSummaryJob = playerScope.launch {
+            try {
+                if (subtitleCues.isEmpty()) {
+                    aiHint = "无字幕，正在识别语音…"
+                    ensureTranscriptForSummary()
+                }
+                aiHint = ""
+                if (subtitleCues.isEmpty()) {
+                    aiHint = "没有可用字幕，无法生成学习笔记"
+                    return@launch
+                }
+                val transcript = subtitleCues.joinToString("\n") { cue ->
+                    val sec = cue.fromMs.coerceAtLeast(0L) / 1000
+                    val stamp = String.format(java.util.Locale.ROOT, "%02d:%02d:%02d",
+                        sec / 3600, sec / 60 % 60, sec % 60)
+                    "[$stamp] ${cue.text}"
+                }
+                onOpenLearn(transcript)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                aiHint = "学习笔记打开失败：${e.message ?: "未知错误"}"
+            }
+        }
+    }
+    var lastSummaryTrigger by remember { mutableIntStateOf(0) }
+    LaunchedEffect(summaryTrigger, mediaReady, loadedCid) {
+        if (summaryTrigger > 0 && summaryTrigger != lastSummaryTrigger && mediaReady && loadedCid != null) {
+            lastSummaryTrigger = summaryTrigger
+            triggerLearnSummary()
+        }
+    }
+
     // v0.4.4: 全屏屏幕锁定——锁定时固定横屏方向,防止误旋转
     // v2.8.0 fix: 解锁分支原来写的是同一个值（SENSOR_LANDSCAPE），解锁永远不生效；
     // 改回 FULL_USER 才能真正恢复自由旋转。
@@ -2113,6 +2170,8 @@ private fun Player(
                     positionProvider = { exo.currentPosition },
                     enabled = mediaReady && !playerReleased.get() && !screenLocked,
                     modifier = Modifier.fillMaxSize().padding(top = if (fullscreen) 0.dp else 8.dp),
+                    config = dmConfig,
+                    speedProvider = { speed },
                 )
             }
             if (subtitleOn && hasSubtitle && currentSubtitle.isNotEmpty()) {
@@ -2472,34 +2531,7 @@ private fun Player(
                                 tint = Color.White, modifier = Modifier.size(22.dp))
                         }
                         // v3.4.0：学习总结唯一入口。菜单项与提醒弹窗都调它，避免两条路径分叉。
-                        val startLearnSummary: () -> Unit = {
-                            exo.pause()
-                            aiHint = "正在准备字幕…"
-                            aiSummaryJob = playerScope.launch {
-                                try {
-                                    if (subtitleCues.isEmpty()) {
-                                        aiHint = "无字幕，正在识别语音…"
-                                        ensureTranscriptForSummary()
-                                    }
-                                    aiHint = ""
-                                    if (subtitleCues.isEmpty()) {
-                                        aiHint = "没有可用字幕，无法生成学习笔记"
-                                        return@launch
-                                    }
-                                    val transcript = subtitleCues.joinToString("\n") { cue ->
-                                        val sec = cue.fromMs.coerceAtLeast(0L) / 1000
-                                        val stamp = String.format(java.util.Locale.ROOT, "%02d:%02d:%02d",
-                                            sec / 3600, sec / 60 % 60, sec % 60)
-                                        "[$stamp] ${cue.text}"
-                                    }
-                                    onOpenLearn(transcript)
-                                } catch (e: kotlinx.coroutines.CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    aiHint = "学习笔记打开失败：${e.message ?: "未知错误"}"
-                                }
-                            }
-                        }
+                        val startLearnSummary: () -> Unit = { triggerLearnSummary() }
                         Box {
                             TextButton(onClick = {
                                 // v2.0 fix: 游客点 AI 只给提示，不打开菜单
@@ -2641,6 +2673,9 @@ private fun Player(
                                             ctx.getSharedPreferences("bililite_pref", Context.MODE_PRIVATE)
                                                 .edit().putBoolean("danmaku_everyone", danmakuEveryone).apply()
                                         })
+                                    DropdownMenuItem(
+                                        text = { Text("弹幕设置 · 样式与屏蔽") },
+                                        onClick = { showSettings = false; showDmSettings = true })
                                 }
                                 if (hasSubtitle) {
                                     DropdownMenuItem(text = { Text(if (subtitleOn) "字幕 · 已开启" else "字幕 · 已关闭") },

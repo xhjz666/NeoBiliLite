@@ -190,6 +190,9 @@ internal fun AiConversationDialog(
     var modelConfig by remember { mutableStateOf<com.bililite.core.ModelChoice.Config?>(null) }
     var modelRevision by remember { mutableIntStateOf(0) }
     var builtInProvider by remember(store) { mutableStateOf(false) }
+    // v3.5.2: ChatGPT 同款用量进度（5 小时 / 每周限额）
+    val quotaCtx = LocalContext.current.applicationContext
+    var quotaSnapshot by remember { mutableStateOf(com.bililite.core.QuotaStore.load(quotaCtx)) }
     val ctxCompat = LocalContext.current.applicationContext
     LaunchedEffect(store, showSettings) {
         if (showSettings) return@LaunchedEffect
@@ -269,6 +272,9 @@ internal fun AiConversationDialog(
     }
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) list.scrollToItem(messages.lastIndex)
+    }
+    LaunchedEffect(loaded, sending, refresh) {
+        if (loaded) quotaSnapshot = com.bililite.core.QuotaStore.load(quotaCtx)
     }
 
     fun setMode(newMode: AiRequestMode) {
@@ -585,8 +591,20 @@ internal fun AiConversationDialog(
             baseContext,
             if (captureId != null) "截图已本地保存" else null,
         ).joinToString(" · ")
-        Text(contextLabel, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        Text(contextLabel, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
             style = MaterialTheme.typography.bodySmall, color = C.t2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // v3.5.2: ChatGPT「用量」同款面板——档位胶囊 + 两条额度进度
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = C.card,
+            border = BorderStroke(1.dp, C.line.copy(alpha = 0.7f)),
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+        ) {
+            com.bililite.core.QuotaProgressPanel(
+                quota = quotaSnapshot,
+                modifier = Modifier.fillMaxWidth().padding(12.dp)
+            )
+        }
         HorizontalDivider(color = C.line)
 
         if (!loaded) {
@@ -1213,33 +1231,59 @@ private fun ConversationMessage(
     enabled: Boolean,
 ) {
     val assistant = message.role == AiRole.ASSISTANT
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+    // v3.5.2: ChatGPT 同款气泡——用户消息右侧浅色圆角气泡，助手回复无边框直接排版
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (assistant) 8.dp else 6.dp),
         horizontalAlignment = if (assistant) Alignment.Start else Alignment.End) {
-        val tag = when {
-            message.kind == AiMessageKind.SUMMARY && assistant -> "AI 总结"
-            message.kind == AiMessageKind.SUMMARY -> "总结请求"
-            assistant -> "AI 回答"
-            else -> "你"
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(tag, style = MaterialTheme.typography.labelMedium, color = C.t2)
+        if (assistant) {
+            val tag = when (message.kind) {
+                AiMessageKind.SUMMARY -> "AI 总结"
+                else -> "AI 助手"
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(tag, style = MaterialTheme.typography.labelMedium, color = C.t2)
+                message.timestampMs?.let { position ->
+                    if (onSeek != null) {
+                        TextButton(onClick = { onSeek(position) }, enabled = enabled) { Text(aiTimestamp(position)) }
+                    } else Text(aiTimestamp(position), style = MaterialTheme.typography.labelMedium, color = C.t2)
+                }
+            }
+        } else {
             message.timestampMs?.let { position ->
-                if (onSeek != null) {
-                    TextButton(onClick = { onSeek(position) }, enabled = enabled) { Text(aiTimestamp(position)) }
-                } else Text(aiTimestamp(position), style = MaterialTheme.typography.labelMedium, color = C.t2)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("你", style = MaterialTheme.typography.labelMedium, color = C.t2)
+                    if (onSeek != null) {
+                        TextButton(onClick = { onSeek(position) }, enabled = enabled) { Text(aiTimestamp(position)) }
+                    } else Text(aiTimestamp(position), style = MaterialTheme.typography.labelMedium, color = C.t2)
+                }
             }
         }
-        Surface(modifier = Modifier.fillMaxWidth(if (assistant) 1f else .88f), shape = RoundedCornerShape(8.dp),
-            color = if (assistant) C.card else C.soft, border = BorderStroke(1.dp, C.line)) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (assistant) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // v0.6.1: 对话内容走 MarkdownView 渲染（标题/列表/LaTeX 公式），不再显示原始源码。
                 MarkdownView(message.content, Modifier.fillMaxWidth(), autoHeight = true, onSeek = onSeek)
-                // v1.2.0 fix: 总结消息不再关联不可见的 frameIds；抽帧不落盘时整块不渲染，
-                // 杜绝「请总结视频主旨」气泡下面一大块灰块空白。
                 if (message.kind != AiMessageKind.SUMMARY) {
                     message.frameIds.distinct().forEach { frameId ->
                         frames.firstOrNull { it.id == frameId }?.let { frame ->
                             SavedFrame(store, frame, Modifier.fillMaxWidth().height(128.dp), onImage)
+                        }
+                    }
+                }
+            }
+        } else {
+            Surface(
+                modifier = Modifier.fillMaxWidth(.86f),
+                shape = RoundedCornerShape(18.dp),
+                color = C.brand.copy(alpha = 0.14f),
+            ) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MarkdownView(message.content, Modifier.fillMaxWidth(), autoHeight = true, onSeek = onSeek)
+                    if (message.kind != AiMessageKind.SUMMARY) {
+                        message.frameIds.distinct().forEach { frameId ->
+                            frames.firstOrNull { it.id == frameId }?.let { frame ->
+                                SavedFrame(store, frame, Modifier.fillMaxWidth().height(128.dp), onImage)
+                            }
                         }
                     }
                 }

@@ -2790,6 +2790,8 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
                     credits = j.optDouble("credits", 0.0)
                     // v3.5.1: 后端下发 tier 时同步本地展示（free/plus/pro）
                     com.bililite.core.UserTierStore.syncFrom(ctx, j.optString("tier", ""))
+                    // v3.5.2: 同步额度快照，供 AI 对话 / 我的页展示 ChatGPT 同款用量进度
+                    com.bililite.core.QuotaStore.saveFrom(ctx, j)
                     streak = j.optInt("streak", 0)
                     creditLedger = j.optJSONArray("ledger")
                     checkedToday = j.optString("lastCheck") ==
@@ -3048,6 +3050,7 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
                             val j = com.bililite.core.BackendApi.checkin(ctx)
                             credits = j.optDouble("credits", credits ?: 0.0)
                             streak = j.optInt("streak", streak)
+                            com.bililite.core.QuotaStore.updateCredits(ctx, credits ?: 0.0, streak)
                             checkedToday = true
                             checkinToast = "签到成功，+${j.optInt("gained", 10)} 积分"
                         } catch (e: com.bililite.core.BackendApi.HttpError) {
@@ -3435,6 +3438,10 @@ private fun ProfileCreditsCard(
     onCheckin: () -> Unit, onDetail: () -> Unit
 ) {
     // v3.1.0：积分卡从「蓝紫渐变」改成 bdFun 的粉色品牌渐变（AcPink → 深粉）
+    val cardCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val tier = remember(credits, streak) { com.bililite.core.UserTierStore.current(cardCtx) }
+    val quota = remember(credits, streak) { com.bililite.core.QuotaStore.load(cardCtx) }
+    Column(Modifier.fillMaxWidth()) {
     com.bililite.core.TeakCard(
         onClick = onDetail,
         shape = com.bililite.core.Teak.cardShape,
@@ -3465,7 +3472,7 @@ private fun ProfileCreditsCard(
                         shape = RoundedCornerShape(17.dp)
                     ) {
                         Text(
-                            if (checkedToday) "今日已签" else if (checking) "签到中…" else "签到 +10",
+                            if (checkedToday) "今日已签" else if (checking) "签到中…" else "签到 +${tier.dailyCheckin}",
                             fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -3477,11 +3484,25 @@ private fun ProfileCreditsCard(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "连签 $streak 天 · 每月 100 自动发放 · 连签 7 天 +20 · 100 积分 ≈ 1 万 token · 点卡片看明细",
+                    "连签 $streak 天 · ${tier.label} 档 · 每月 ${tier.monthlyBase} 自动发放 · 5 小时 ${tier.fiveHourLimit} / 周 ${tier.weekLimit} · 点卡片看明细",
                     color = Color.White.copy(alpha = 0.78f), fontSize = 10.5.sp, lineHeight = 15.sp
                 )
             }
         }
+    }
+    Spacer(Modifier.height(10.dp))
+    // v3.5.2: ChatGPT 同款用量额度进度（5 小时窗口 + 每周窗口）
+    com.bililite.core.TeakCard(
+        shape = com.bililite.core.Teak.cardShape,
+        color = C.card,
+        contentPadding = PaddingValues(0.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        com.bililite.core.QuotaProgressPanel(
+            quota = quota,
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+        )
+    }
     }
 }
 
@@ -3936,8 +3957,13 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
         TeakCard(color = com.bililite.core.C.card, contentPadding = PaddingValues(0.dp),
             shape = RoundedCornerShape(com.bililite.core.Neo.rMd), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("· 每月自动发放 100 积分（30 天过期）", color = C.t2, fontSize = 12.sp, lineHeight = 18.sp)
-                Text("· 每日签到 +10，连续 7 天再 +20", color = C.t2, fontSize = 12.sp, lineHeight = 18.sp)
+                val tier = remember { com.bililite.core.UserTierStore.current(ctx) }
+                Text("· 当前档位 ${tier.label}：每月 ${tier.monthlyBase} 积分（30 天过期），每日签到 +${tier.dailyCheckin}，连签 7 天再 +20",
+                    color = C.t2, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("· 限额：5 小时 ${tier.fiveHourLimit} 积分 / 每周 ${tier.weekLimit} 积分（free 5/50 · plus 10/150 · pro 25/250）",
+                    color = C.t2, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("· 档位由后端调整，默认 free；贡献 API Key / 协助开发 / 有效反馈可升级",
+                    color = C.t2, fontSize = 12.sp, lineHeight = 18.sp)
                 Text("· 1000 token = 1 积分（输入输出同价），每次最低 0.01 积分", color = C.t2, fontSize = 12.sp, lineHeight = 18.sp)
                 Text("· 100 积分 ≈ 10 万未命中缓存 token", color = C.t2, fontSize = 12.sp, lineHeight = 18.sp)
                 Text("· 命中缓存 1 积分 ≈ 5000 token，多用户共享总结更省", color = C.t2, fontSize = 12.sp, lineHeight = 18.sp)
