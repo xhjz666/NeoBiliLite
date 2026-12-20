@@ -643,20 +643,27 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGlassRim(
     val inset = 0.5.dp.toPx()
 
     if (innerShadow > 0f) {
+        // PiliGlass GlassRimPainter：clipRRect 后对 inflate(width/2) 的描边做模糊，
+        // 只有落在圆角矩形内侧的那半圈会显示出来 —— 形成真正的内阴影，而不是整块压黑。
         val width = 8.dp.toPx() * innerShadow
-        val paint = Paint().apply {
-            color = Color.Black.copy(alpha = 0.15f * innerShadow)
-            style = androidx.compose.ui.graphics.PaintingStyle.Stroke
+        val fp = android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.argb(
+                (255f * 0.15f * innerShadow).toInt().coerceIn(0, 255), 0, 0, 0
+            )
+            style = android.graphics.Paint.Style.STROKE
             strokeWidth = width
-            asFrameworkPaint().maskFilter =
-                BlurMaskFilter((width / 2f).coerceAtLeast(0.1f), BlurMaskFilter.Blur.NORMAL)
+            maskFilter = BlurMaskFilter((width / 2f).coerceAtLeast(0.1f), BlurMaskFilter.Blur.NORMAL)
         }
         clipPath(Path().apply { addRoundRect(rrect) }) {
-            drawRoundRect(
-                color = Color.Black.copy(alpha = 0.15f * innerShadow),
-                topLeft = Offset(rrect.left - width / 2f, rrect.top - width / 2f),
-                size = Size(rrect.width + width, rrect.height + width),
-                cornerRadius = CornerRadius(corner.x + width / 2f, corner.y + width / 2f),
+            drawContext.canvas.nativeCanvas.drawRoundRect(
+                rrect.left - width / 2f,
+                rrect.top - width / 2f,
+                rrect.right + width / 2f,
+                rrect.bottom + width / 2f,
+                corner.x + width / 2f,
+                corner.y + width / 2f,
+                fp
             )
         }
     }
