@@ -18,6 +18,10 @@ android {
             storePassword = "8ef59f842865407e9e10aa49b5c6da6f"
             keyAlias = "bililite-ai"
             keyPassword = "8ef59f842865407e9e10aa49b5c6da6f"
+            // 兼容更多国产 ROM / 旧安装器：同时写入 JAR(v1)、APK v2、v3 签名块
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
     buildTypes {
