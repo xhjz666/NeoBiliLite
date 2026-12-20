@@ -1,9 +1,8 @@
 // ============================================================================
 // NeoBiliLite v3.5 — AI 悬浮岛（可拖动 / 可缩放 / 线性透明度 / 视频页常驻）
 // ----------------------------------------------------------------------------
-// 形态一（展开）：PiliGlass 液态玻璃胶囊，一句「一键总结当前视频 · 生成学习笔记」；
-//                顶栏拖动位置、右下角拖动缩放、右上角齿轮展开透明度滑块。
-// 形态二（收起）：54dp PiliGlass 玻璃圆钮，拖动可移动、点击展开。
+// v3.5.5：只保留 PiliGlass 液态玻璃胶囊形态（一句「一键总结当前视频 · 生成学习笔记」），
+// 不再有收起后的蓝色圆球悬浮钮；顶栏拖动位置、右下角拖动缩放、右上角齿轮调透明度。
 //
 // 透明度：滑块 15%..85% 线性对应 tintAlpha 系数 0.85..0.15（alpha = 1 - 透明度），
 // 底色只线性变淡/变浓，玻璃折射与高光始终保留；最低透明度（最高不透明度 0.85）
@@ -36,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -94,7 +92,6 @@ class AgentIslandState(private val ctx: Context) {
     var yDp by mutableFloatStateOf(prefs.getFloat("y", Float.NaN))
     var widthDp by mutableFloatStateOf(prefs.getFloat("width", 316f).coerceIn(MIN_WIDTH, MAX_WIDTH))
     var heightDp by mutableFloatStateOf(prefs.getFloat("height", 84f).coerceIn(MIN_HEIGHT, MAX_HEIGHT))
-    var expanded by mutableStateOf(prefs.getBoolean("expanded", true))
     var showTune by mutableStateOf(false)
     /** 首次展开时提示「拖右下角缩放」，看过一次就不再打扰。 */
     var resizeHintSeen by mutableStateOf(prefs.getBoolean("resize_hint_seen", false))
@@ -120,12 +117,6 @@ class AgentIslandState(private val ctx: Context) {
         widthDp = width.coerceIn(MIN_WIDTH, MAX_WIDTH)
         heightDp = height.coerceIn(MIN_HEIGHT, MAX_HEIGHT)
         prefs.edit().putFloat("width", widthDp).putFloat("height", heightDp).apply()
-    }
-
-    fun changeExpanded(v: Boolean) {
-        expanded = v
-        if (!v) showTune = false
-        prefs.edit().putBoolean("expanded", v).apply()
     }
 
     fun resetPosition() {
@@ -168,7 +159,6 @@ fun BoxScope.AgentIslandOverlay(
         val density = LocalDensity.current
         val widthPx = with(density) { state.widthDp.dp.toPx() }
         val heightPx = with(density) { state.heightDp.dp.toPx() }
-        val circlePx = with(density) { 54.dp.toPx() }
         val marginPx = with(density) { 16.dp.toPx() }
         val maxW = constraints.maxWidth.toFloat()
         val maxH = constraints.maxHeight.toFloat()
@@ -179,8 +169,8 @@ fun BoxScope.AgentIslandOverlay(
             maxOf(state.heightDp, AgentIslandState.MIN_TUNE_HEIGHT)
         else state.heightDp
         val effectiveHeightPx = with(density) { effectiveHeightDp.dp.toPx() }
-        val wPx = if (state.expanded) widthPx.coerceAtMost((maxW - marginPx * 2).coerceAtLeast(circlePx)) else circlePx
-        val hPx = if (state.expanded) effectiveHeightPx.coerceAtMost((maxH - marginPx * 2).coerceAtLeast(60f)) else circlePx
+        val wPx = widthPx.coerceAtMost((maxW - marginPx * 2).coerceAtLeast(with(density) { 80.dp.toPx() }))
+        val hPx = effectiveHeightPx.coerceAtMost((maxH - marginPx * 2).coerceAtLeast(60f))
 
         val defaultX = (maxW - wPx - marginPx).coerceAtLeast(marginPx)
         val defaultY = (maxH - hPx - with(density) { 136.dp.toPx() }).coerceAtLeast(marginPx)
@@ -200,66 +190,16 @@ fun BoxScope.AgentIslandOverlay(
             state.moveTo(with(density) { nx.toDp().value }, with(density) { ny.toDp().value })
         }
 
-        if (state.expanded) {
-            AgentIslandExpanded(
-                state = state,
-                onOpenAgent = onOpenAgent,
-                onCollapse = { state.changeExpanded(false) },
-                onDrag = { dx, dy -> moveBy(dx, dy) },
-                effectiveHeightDp = effectiveHeightDp,
-                modifier = Modifier
-                    .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                    .width(with(density) { wPx.toDp() })
-                    .height(with(density) { hPx.toDp() })
-            )
-        } else {
-            // 收起态：玻璃圆钮；拖动移动、点击展开
-            var moved by remember { mutableStateOf(false) }
-            Box(
-                Modifier
-                    .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                    .size(54.dp)
-                    .pointerInput(state) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            moved = false
-                            val slop = viewConfiguration.touchSlop
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!ch.pressed) break
-                                val delta = ch.position - down.position
-                                if (!moved && delta.getDistance() > slop) moved = true
-                                if (moved) {
-                                    ch.consume()
-                                    moveBy(ch.positionChange().x, ch.positionChange().y)
-                                }
-                            }
-                            if (!moved) state.changeExpanded(true)
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                LiquidGlassPanel(
-                    modifier = Modifier.matchParentSize(),
-                    shape = CircleShape,
-                    style = GlassStyle.round(27.dp).copy(tintAlpha = 0.42f, blurSigma = 8f),
-                    alpha = state.alpha,
-                ) {}
-                Box(
-                    Modifier.size(42.dp).clip(CircleShape)
-                        .background(Brush.linearGradient(Neo.brandStops)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.AutoAwesome,
-                        contentDescription = "展开 AI 悬浮岛",
-                        tint = Color.White,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-            }
-        }
+        AgentIslandExpanded(
+            state = state,
+            onOpenAgent = onOpenAgent,
+            onDrag = { dx, dy -> moveBy(dx, dy) },
+            effectiveHeightDp = effectiveHeightDp,
+            modifier = Modifier
+                .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                .width(with(density) { wPx.toDp() })
+                .height(with(density) { hPx.toDp() })
+        )
     }
 }
 
@@ -267,7 +207,6 @@ fun BoxScope.AgentIslandOverlay(
 private fun AgentIslandExpanded(
     state: AgentIslandState,
     onOpenAgent: () -> Unit,
-    onCollapse: () -> Unit,
     onDrag: (Float, Float) -> Unit,
     effectiveHeightDp: Float,
     modifier: Modifier = Modifier,
@@ -376,19 +315,6 @@ private fun AgentIslandExpanded(
                             contentDescription = "AI 岛透明度与大小设置",
                             tint = if (state.showTune) C.brand else C.t2,
                             modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    // 收起
-                    Box(
-                        Modifier.size(28.dp).clip(CircleShape)
-                            .teakClickable { onCollapse() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = "收起 AI 岛",
-                            tint = C.t2,
-                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }

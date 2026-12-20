@@ -726,11 +726,7 @@ private fun BiliAppContent() {
                 when (tabIndex) {
                     0 -> HomeScreen(vm,
                         onPlay = { video, list -> playing = PlaybackEntry(PlayReq(video, list)) },
-                        isTablet = wide, listState = homeListState, gridState = homeGridState,
-                        onOpenAgent = {
-                            // v3.5.2: 游客不能使用 AI 功能；非游客跳到 BiliLearn 选视频总结
-                            if (guestMode) showAiLoginPrompt = true else tab = 4
-                        })
+                        isTablet = wide, listState = homeListState, gridState = homeGridState)
                     // v3.1.0：截图升为一级分栏。按视频分组，点缩略图直接跳回当时进度。
                     1 -> ScreenshotGalleryScreen(
                         vm = vm,
@@ -798,17 +794,6 @@ private fun BiliAppContent() {
         Modifier.fillMaxSize(),
         active = com.bililite.core.BiliTheme.liquidGlass,
         overlay = {
-            // AI 悬浮岛：可拖动/缩放/线性透明度，视频页由 PlayerScreen 自己绘制
-            // v3.5.1 fix：播放页不再叠加这一层，否则与 PlayerScreen 的岛重叠，
-            // 表现为「AI 岛有显示 bug」（两个岛互相盖住、拖动错位）。
-            if (!learnActive && playing == null) {
-                AgentIslandOverlay(
-                    state = islandState,
-                    onOpenAgent = {
-                        if (guestMode) showAiLoginPrompt = true else tab = 4
-                    },
-                )
-            }
             // v3.5.3：BiliLearn 后台生成进度（离开学习页也持续显示）
             if (!learnActive) {
                 com.bililite.learn.LearnJobBanner(

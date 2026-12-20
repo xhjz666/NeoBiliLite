@@ -1664,9 +1664,7 @@ fun HomeScreen(vm: BiliViewModel,
                onPlay: (Video, List<Video>) -> Unit = { _, _ -> },
                isTablet: Boolean = false,
                listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
-               gridState: androidx.compose.foundation.lazy.grid.LazyGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(),
-               // v2.0 feat: 首页 AI 悬浮岛 → Agent 找课
-               onOpenAgent: () -> Unit = {}) {
+               gridState: androidx.compose.foundation.lazy.grid.LazyGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()) {
     var input by rememberSaveable { mutableStateOf(vm.homeKeyword) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var showAddUp by rememberSaveable { mutableStateOf(false) }
