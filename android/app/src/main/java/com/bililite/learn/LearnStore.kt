@@ -8,11 +8,20 @@
 package com.bililite.learn
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 object LearnStore {
+
+    // v3.5.3: 笔记增删改后发出通知，BiliLearn 底栏与笔记库会自动刷新，
+    // 在播放器/后台生成的新笔记切回来自动可见。
+    private val _revision = MutableStateFlow(0)
+    val revision = _revision.asStateFlow()
+
+    private fun bump() { _revision.value = _revision.value + 1 }
 
     private fun dir(ctx: Context): File =
         File(ctx.applicationContext.filesDir, "learn").apply { if (!exists()) mkdirs() }
@@ -25,6 +34,7 @@ object LearnStore {
     // ---------------------------------------------------------------- 笔记
     fun save(ctx: Context, note: LearnNote): Boolean = try {
         noteFile(ctx, note.bvid).writeText(note.toJson().toString(), Charsets.UTF_8)
+        bump()
         true
     } catch (_: Exception) { false }
 
@@ -41,7 +51,7 @@ object LearnStore {
             ?.sortedByDescending { it.updatedAtMs } ?: emptyList()
     } catch (_: Exception) { emptyList() }
 
-    fun delete(ctx: Context, bvid: String): Boolean = try { noteFile(ctx, bvid).delete() } catch (_: Exception) { false }
+    fun delete(ctx: Context, bvid: String): Boolean = try { noteFile(ctx, bvid).delete().also { bump() } } catch (_: Exception) { false }
 
     fun exists(ctx: Context, bvid: String): Boolean = noteFile(ctx, bvid).exists()
 

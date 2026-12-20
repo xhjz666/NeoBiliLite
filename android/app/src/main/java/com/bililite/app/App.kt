@@ -21,6 +21,8 @@ class App : Application(), ImageLoaderFactory {
         super.onCreate()
         // 初始化文件日志（提前，后续任何异常都能落盘）
         try { com.bililite.core.BiliLog.init(this) } catch (_: Throwable) {}
+        // v3.5.3: 续跑上次被系统回收时未完成的 BiliLearn 笔记生成任务
+        try { com.bililite.learn.LearnJobManager.resumePending(this) } catch (_: Throwable) {}
         // v1.0.0: 安全模式由崩溃处理器写入——上次连续崩溃时本次跳过插件加载。
         // 插件脚本是启动阶段唯一执行的外部代码，出问题时最容易把进程带走。
         val safeMode = try {

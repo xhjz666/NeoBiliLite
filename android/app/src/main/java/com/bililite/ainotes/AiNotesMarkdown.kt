@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,6 +38,15 @@ fun MarkdownView(
 ) {
     val context = LocalContext.current
     val dark = BiliTheme.dark
+    val seekable = onSeek != null
+    // v3.5.3 fix：AI 面板在播放器里会随播放进度频繁重组，调用方每次都会传入新的
+    // onSeek lambda；旧实现把 buildNoteHtml 写在 AndroidView 的 update 里并直接捕获
+    // onSeek，导致每次重组都重新 loadDataWithBaseURL，WebView 永远渲染不出正文
+    // （气泡里只剩一片空白）。这里只按内容缓存 HTML，update 仅在 HTML 真正变化时加载。
+    val html = remember(context, markdown, dark, imageBaseUrl, seekable) {
+        buildNoteHtml(context, markdown, dark, imageBaseUrl, seekable = seekable)
+    }
+    val currentOnSeek = rememberUpdatedState(onSeek)
     // v2.6.0 fix: 高度必须随内容重置。旧实现 remember{} 不带 key，同一条消息内容变化
     // （流式收尾、重新生成）时会沿用上一次的高度，多出来的部分就是用户看到的「好大一块空白」。
     var measuredHeight by remember(markdown, dark) { mutableStateOf(0) }
@@ -52,19 +62,21 @@ fun MarkdownView(
                 // 直接把数值当 dp 用会得到实际高度两三倍的空白。
                 settings.loadWithOverviewMode = false
                 settings.useWideViewPort = true
-                settings.allowFileAccess = true
+                settings.allowFileAccess = false
+                settings.blockNetworkLoads = true
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 // 用 JS 桥持续上报高度：图片/字体/公式渲染完都会改变高度，只靠 onPageFinished 会漏。
                 addJavascriptInterface(object {
                     @android.webkit.JavascriptInterface
                     fun report(h: Int) {
-                        if (h > 0) measuredHeight = h
+                        // JS 桥运行在后台线程：Compose 状态必须切回主线程更新。
+                        post { if (h > 0) measuredHeight = h.coerceAtMost(24000) }
                     }
 
                     /** v3.3.0: 正文里的时间戳被点中，回传秒数给播放器跳转。 */
                     @android.webkit.JavascriptInterface
                     fun seek(sec: Int) {
-                        if (sec >= 0) onSeek?.invoke(sec.toLong())
+                        if (sec >= 0) post { currentOnSeek.value?.invoke(sec.toLong()) }
                     }
                 }, "NeoNote")
                 webViewClient = object : WebViewClient() {
@@ -77,8 +89,10 @@ fun MarkdownView(
             }
         },
         update = { web ->
-            val html = buildNoteHtml(context, markdown, dark, imageBaseUrl, seekable = onSeek != null)
-            web.loadDataWithBaseURL("file:///android_asset/md/", html, "text/html", "utf-8", null)
+            if (web.tag != html) {
+                web.tag = html
+                web.loadDataWithBaseURL("file:///android_asset/md/", html, "text/html", "utf-8", null)
+            }
         }
     )
 }

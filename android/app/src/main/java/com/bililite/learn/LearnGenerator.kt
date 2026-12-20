@@ -73,19 +73,23 @@ object LearnGenerator {
         client: AiClient, bvid: String, cid: Long, title: String,
         subject: String, transcript: String,
         onStage: (String) -> Unit = {},
+        onProgress: (Float) -> Unit = {},
     ): LearnNote {
         if (transcript.isBlank()) throw LearnException("没有可用字幕，无法生成学习笔记")
         val chunks = chunkTranscript(transcript)
         val sectionJsons = mutableListOf<JSONObject>()
+        onProgress(0.04f)
         chunks.forEachIndexed { index, chunk ->
             onStage("分段整理 ${index + 1}/${chunks.size}…")
             val obj = askJson(client, bvid, cid, title, LearnPrompts.chunk(subject, chunk, index + 1, chunks.size))
             val arr = obj.optJSONArray("sections") ?: JSONArray()
             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { sectionJsons += it }
+            onProgress(0.06f + 0.68f * (index + 1) / chunks.size)
         }
         if (sectionJsons.isEmpty()) throw LearnException("分段结果为空，请重试")
 
         onStage("汇总章节与脑图…")
+        onProgress(0.76f)
         // 段落摘要喂给 reduce：只带 heading/type/time_stamp/important，控制上下文长度
         val digest = JSONArray().apply {
             sectionJsons.take(60).forEach { s ->
@@ -109,6 +113,24 @@ object LearnGenerator {
             mindmap = reduced.optJSONArray("mindmap")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it) } } ?: emptyList(),
         )
         if (note.chapters.isEmpty()) throw LearnException("汇总结果为空，请重试")
+        onProgress(0.88f)
+        // v3.5.3: 英语课程自动补齐词汇/语音现象与精听听写；并发生成失败不拖垮主笔记。
+        if (subject == "english") {
+            var enriched = note
+            try {
+                onStage("生成核心词汇与语音现象…")
+                onProgress(0.9f)
+                enriched = englishExtras(client, note, transcript)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
+            try {
+                onStage("生成精听听写练习…")
+                onProgress(0.95f)
+                val dict = dictation(client, enriched, transcript)
+                if (dict.isNotEmpty()) enriched = enriched.copy(dictation = dict)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
+            onProgress(0.99f)
+            return enriched
+        }
         return note
     }
 
@@ -209,6 +231,7 @@ object LearnGenerator {
             summary = note.summary, chapters = note.chapters, examPoints = note.examPoints,
             mindmap = note.mindmap, quiz = note.quiz, review = note.review,
             words = words, pronunciations = pron, dictation = note.dictation,
+            status = note.status,
         )
     }
 

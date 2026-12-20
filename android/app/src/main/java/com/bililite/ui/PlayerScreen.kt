@@ -421,6 +421,10 @@ fun PlayerScreen(
                         onSeek = { sec -> if (curCid > 0L) selectPage(curCid, sec * 1000L) },
                         onClose = { learnOpen = false })
                 }
+                // v3.5.3：BiliLearn 后台生成进度（退出学习页后仍可见）
+                com.bililite.learn.LearnJobBanner(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 44.dp),
+                )
                 if (toast.isNotEmpty()) {
                     Surface(color = Color(0xE61C1C1E), shape = CircleShape,
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp)) {

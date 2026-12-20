@@ -40,9 +40,11 @@ fun LearnLibraryScreen(
     val scope = rememberCoroutineScope()
     var notes by remember { mutableStateOf<List<LearnNote>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
     BackHandler { onBack() }
 
-    LaunchedEffect(Unit) {
+    val revision by LearnStore.revision.collectAsState()
+    LaunchedEffect(revision) {
         notes = withContext(Dispatchers.IO) { LearnStore.list(context) }
         loaded = true
     }
@@ -57,14 +59,34 @@ fun LearnLibraryScreen(
                     androidx.compose.material.icons.Icons.Filled.ArrowBack, "返回") { onBack() }
             },
         )
+        com.bililite.core.TeakTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+            placeholder = { Text("搜索笔记标题、摘要或内容", fontSize = 13.sp) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+        )
+        val shown = remember(notes, query) {
+            val q = query.trim()
+            if (q.isBlank()) notes else notes.filter { n ->
+                n.title.contains(q, true) || n.summary.contains(q, true) ||
+                    n.examPoints.any { it.contains(q, true) } ||
+                    n.chapters.any { ch -> ch.title.contains(q, true) }
+            }
+        }
         if (loaded && notes.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("还没有学习笔记\n播放任意视频 → AI 菜单 → 学习笔记（教材精编）",
                     color = C.t2, fontSize = 14.sp, lineHeight = 22.sp)
             }
+        } else if (loaded && shown.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("没有匹配的笔记", color = C.t2, fontSize = 14.sp)
+            }
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            itemsIndexed(notes, key = { _, n -> n.bvid }) { _, n ->
+            itemsIndexed(shown, key = { _, n -> n.bvid }) { _, n ->
                 com.bililite.core.TeakCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
                     onClick = { onOpenNote(n) },
@@ -76,7 +98,8 @@ fun LearnLibraryScreen(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 "${LearnSubjects.label(n.subject)} · ${n.chapters.size} 章" +
-                                    (if (n.quiz.isNotEmpty()) " · ${n.quiz.size} 题" else ""),
+                                    (if (n.quiz.isNotEmpty()) " · ${n.quiz.size} 题" else "") +
+                                    " · " + when (n.status) { "done" -> "已学完"; "learning" -> "学习中"; else -> "未学" },
                                 color = C.t2, fontSize = 12.sp)
                         }
                         IconButton(onClick = {
@@ -156,7 +179,12 @@ fun LearnDetailShell(
                     scope.launch(Dispatchers.IO) { LearnStore.save(context, updated) }
                 }, { flag, text -> busy = flag; busyText = text }, busy, busyText)
             LearnTab.CHAT -> ChatTab(noteState, client, onSeek ?: {})
-            LearnTab.ENGLISH -> EnglishTab(noteState, onSeek ?: {})
+            LearnTab.ENGLISH -> EnglishTab(noteState, onSeek ?: {}, "", client,
+                { updated ->
+                    noteState = updated
+                    scope.launch(Dispatchers.IO) { LearnStore.save(context, updated) }
+                },
+                { flag, text -> busy = flag; busyText = text }, busy, busyText)
         }
     }
 }

@@ -39,7 +39,11 @@ import com.bililite.core.teakClickable
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AiNotesLibraryScreen(onDismiss: () -> Unit) {
+fun AiNotesLibraryScreen(
+    onDismiss: () -> Unit,
+    // v3.5.3: 从 AI 笔记回到原视频（bvid, cid, 标题, 毫秒位置）
+    onOpenVideo: ((String, Long, String, Long?) -> Unit)? = null,
+) {
     val context = LocalContext.current.applicationContext
     val store = remember(context) { AiNotesStore(context) }
     val scope = rememberCoroutineScope()
@@ -135,11 +139,15 @@ fun AiNotesLibraryScreen(onDismiss: () -> Unit) {
             onOpenThread = { thread ->
                 // 复用现有对话界面继续追问
                 showThreadConversation = thread
-            }
+            },
+            onOpenVideo = onOpenVideo,
         )
         showThreadConversation?.let { thread ->
             AiConversationDialog(store, AiNotesLaunch(thread.bvid, thread.cid, thread.title), thread,
-                onDismiss = { showThreadConversation = null }, onSeek = null)
+                onDismiss = { showThreadConversation = null },
+                onSeek = onOpenVideo?.let { open ->
+                    { ms -> open(thread.bvid, thread.cid ?: 0L, thread.title, ms) }
+                })
         }
         return
     }
@@ -217,7 +225,17 @@ fun AiNotesLibraryScreen(onDismiss: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(filtered, key = { it.bvid }) { group ->
-                        VideoGroupCard(group, onClick = { selectedBvid = group.bvid })
+                        VideoGroupCard(
+                            group,
+                            onClick = { selectedBvid = group.bvid },
+                            onOpenVideo = onOpenVideo?.let { open ->
+                                {
+                                    val latest = group.notes.firstOrNull()
+                                    open(group.bvid, latest?.cid ?: 0L, group.title,
+                                        latest?.messages?.lastOrNull { it.timestampMs != null }?.timestampMs)
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -235,7 +253,7 @@ private data class NoteGroup(
 )
 
 @Composable
-private fun VideoGroupCard(group: NoteGroup, onClick: () -> Unit) {
+private fun VideoGroupCard(group: NoteGroup, onClick: () -> Unit, onOpenVideo: (() -> Unit)? = null) {
     // v3.1.0：换成 Teak 卡片（22dp 圆角、无描边、几乎无阴影）
     com.bililite.core.TeakCard(
         modifier = Modifier.fillMaxWidth().teakClickable(onClick = onClick),
@@ -270,6 +288,11 @@ private fun VideoGroupCard(group: NoteGroup, onClick: () -> Unit) {
                 Text("${group.notes.size} 篇 · ${aiDate(group.updatedAt)}",
                     style = MaterialTheme.typography.labelSmall, color = C.t2)
             }
+            if (onOpenVideo != null) {
+                IconButton(onClick = onOpenVideo) {
+                    Icon(Icons.Default.PlayCircleOutline, contentDescription = "回到原视频", tint = C.brand)
+                }
+            }
             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = C.t2)
         }
     }
@@ -283,7 +306,8 @@ private fun NoteDetailScreen(
     onBack: () -> Unit,
     onExport: (AiThread) -> Unit,
     exportBusy: Boolean,
-    onOpenThread: (AiThread) -> Unit
+    onOpenThread: (AiThread) -> Unit,
+    onOpenVideo: ((String, Long, String, Long?) -> Unit)? = null
 ) {
     var currentIndex by remember(group.bvid) { mutableStateOf(0) }
     val note = group.notes.getOrNull(currentIndex)
@@ -303,11 +327,11 @@ private fun NoteDetailScreen(
                 }
             }
             Column(Modifier.weight(1f)) {
-                NoteDetailContent(note, group, currentIndex, onBack, onExport, exportBusy, onOpenThread, scroll)
+                NoteDetailContent(note, group, currentIndex, onBack, onExport, exportBusy, onOpenThread, scroll, onOpenVideo)
             }
         }
     } else {
-        NoteDetailContent(note, group, currentIndex, onBack, onExport, exportBusy, onOpenThread, scroll)
+        NoteDetailContent(note, group, currentIndex, onBack, onExport, exportBusy, onOpenThread, scroll, onOpenVideo)
     }
 }
 
@@ -321,7 +345,8 @@ private fun NoteDetailContent(
     onExport: (AiThread) -> Unit,
     exportBusy: Boolean,
     onOpenThread: (AiThread) -> Unit,
-    scroll: androidx.compose.foundation.ScrollState
+    scroll: androidx.compose.foundation.ScrollState,
+    onOpenVideo: ((String, Long, String, Long?) -> Unit)? = null
 ) {
     Scaffold(
         topBar = {
@@ -341,6 +366,16 @@ private fun NoteDetailContent(
                 },
                 actions = {
                     if (note != null) {
+                        if (onOpenVideo != null) {
+                            IconButton(onClick = {
+                                onOpenVideo(
+                                    note.bvid, note.cid ?: 0L, group.title,
+                                    note.messages.lastOrNull { it.timestampMs != null }?.timestampMs
+                                )
+                            }) {
+                                Icon(Icons.Default.PlayCircleOutline, contentDescription = "回到原视频", tint = C.brand)
+                            }
+                        }
                         IconButton(onClick = { onOpenThread(note) }) {
                             Icon(Icons.Default.Chat, contentDescription = "继续追问", tint = C.t1)
                         }

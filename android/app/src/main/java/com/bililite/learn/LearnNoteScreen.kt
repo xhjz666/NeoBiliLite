@@ -68,22 +68,28 @@ fun LearnStudyScreen(
     // 全屏覆盖在播放器上：系统返回键先关学习页，而不是直接退出播放器
     BackHandler { onClose() }
 
+    val jobs by LearnJobManager.jobs.collectAsState()
+    val revision by LearnStore.revision.collectAsState()
     var note by remember(bvid, partLabel) { mutableStateOf<LearnNote?>(null) }
     var loaded by remember(bvid, partLabel) { mutableStateOf(false) }
-    var generating by remember { mutableStateOf(false) }
-    // v3.5.1: BiliLearn 后台生成岛——点「后台生成」后收起全屏进度页，
-    // 生成在后台继续，用户可以继续看视频/刷首页，完成后直接进笔记。
-    var backgroundGen by remember { mutableStateOf(false) }
-    var backgroundMin by remember { mutableStateOf(false) }
-    var stage by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("general") }
     var busy by remember { mutableStateOf(false) }        // 自测/复盘/听写等二次生成
     var busyText by remember { mutableStateOf("") }
 
-    LaunchedEffect(bvid, partLabel) {
-        withContext(Dispatchers.IO) { LearnStore.load(context, bvid) }?.let { note = it }
+    // v3.5.3: 生成任务交给全局 LearnJobManager，退出页面/切后台仍继续；
+    // 笔记落库后 revision 变化，这里自动刷新并进入笔记详情。
+    LaunchedEffect(bvid, partLabel, revision) {
+        val saved = withContext(Dispatchers.IO) { LearnStore.load(context, bvid) }
+        note = saved
         loaded = true
+    }
+
+    val runningJob = jobs.firstOrNull { it.bvid == bvid && it.running }
+    val failedJob = if (note == null) jobs.firstOrNull { it.bvid == bvid && it.status == "failed" } else null
+    // 失败任务 4 秒后会从全局列表清理；这里保留错误文案，用户能看清原因并重试
+    LaunchedEffect(failedJob?.id) {
+        if (failedJob != null) error = failedJob.error.ifBlank { "请重试" }
     }
 
     fun startGenerate(background: Boolean) {
@@ -91,40 +97,17 @@ fun LearnStudyScreen(
             error = "本视频没有可用字幕，无法生成学习笔记"
             return
         }
+        if (runningJob != null) return
         error = ""
-        stage = ""
-        if (background) {
-            backgroundGen = true
-            backgroundMin = false
-        } else {
-            generating = true
+        val started = LearnJobManager.start(
+            context, bvid, cid, title, subject, transcript
+        )
+        if (!started) {
+            error = "该视频正在生成中，请稍候"
+            return
         }
-        scope.launch {
-            try {
-                val result = LearnGenerator.generateNote(
-                    client, bvid, cid, title, subject, transcript) { s -> stage = s }
-                note = result
-                withContext(Dispatchers.IO) {
-                    LearnStore.save(context, result)
-                    // v3.4.0：同一份笔记再抄一份进 LaTeX 笔记线程，
-                    // 两边都能找到，不会因为「只在 BiliLearn 里」而丢失。
-                    LearnNoteBridge.publishToAiNotes(context, result)
-                }
-            } catch (e: Exception) {
-                error = e.message ?: "生成失败"
-                if (background) {
-                    // 后台失败也要让用户看见，别静默卡在岛里
-                    stage = "生成失败：${e.message ?: "请重试"}"
-                }
-            } finally {
-                generating = false
-                if (background) {
-                    // 成功时直接关岛进笔记；失败时保留岛一会儿展示错误
-                    if (note != null && error.isBlank()) backgroundGen = false
-                }
-                stage = ""
-            }
-        }
+        // 后台生成：收起全屏，回到视频；顶栏/通知会显示进度，完成后自动落库。
+        if (background) onClose()
     }
 
     Box(Modifier.fillMaxSize().background(C.bg)) {
@@ -139,77 +122,45 @@ fun LearnStudyScreen(
                 },
                 busy = busy, busyText = busyText,
                 onBusy = { flag, text -> busy = flag; busyText = text },
+                transcript = transcript,
             )
-            generating -> GenerationPanel(stage)
+            runningJob != null -> GenerationPanel(
+                stage = runningJob.stage,
+                progress = runningJob.progress,
+                title = runningJob.title,
+            )
             else -> SetupPanel(
                 title = title, transcript = transcript,
                 subject = subject, onSubject = { subject = it },
-                error = error,
+                error = if (error.isNotBlank()) "生成失败：$error" else "",
                 onStart = { startGenerate(background = false) },
                 onBackground = { startGenerate(background = true) },
                 onClose = onClose,
             )
         }
-        // v3.5.1: 后台生成岛——像小窗一样贴右下角，可收起成小圆钮，不挡视频
-        if (backgroundGen) {
-            LearnBackgroundIsland(
-                stage = stage,
-                minimized = backgroundMin,
-                onMinimize = { backgroundMin = !backgroundMin },
-                onClose = { backgroundGen = false },
-            )
-        }
-    }
-}
-
-// v3.5.1 fix: Modifier.align 是 BoxScope 扩展，普通 @Composable 里直接写会编译失败；
-// 改成 BoxScope 扩展（调用点就在外层 Box 内），后台生成岛才能正常贴右下角。
-@Composable
-private fun BoxScope.LearnBackgroundIsland(
-    stage: String,
-    minimized: Boolean,
-    onMinimize: () -> Unit,
-    onClose: () -> Unit,
-) {
-    Box(
-        Modifier
-            .align(Alignment.BottomEnd)
-            .padding(16.dp)
-            .widthIn(min = if (minimized) 52.dp else 200.dp, max = 260.dp)
-            .clip(RoundedCornerShape(if (minimized) 26.dp else 18.dp))
-            .background(C.card.copy(alpha = 0.92f))
-            .teakClickable { if (minimized) onMinimize() }
-            .padding(12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(color = C.brand, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-            if (!minimized) {
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("BiliLearn 后台生成", color = C.t1, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text(stage.ifBlank { "正在整理课程…" }, color = C.t2, fontSize = 10.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = onMinimize, modifier = Modifier.size(24.dp)) {
-                    Text("–", color = C.t2, fontSize = 16.sp)
-                }
-                IconButton(onClick = onClose, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Filled.Close, "关闭", tint = C.t2, modifier = Modifier.size(14.dp))
-                }
-            }
-        }
     }
 }
 
 @Composable
-private fun GenerationPanel(stage: String) {
+private fun GenerationPanel(stage: String, progress: Float, title: String) {
     Column(Modifier.fillMaxSize().teakEnter().padding(32.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         CircularProgressIndicator(color = C.brand, modifier = Modifier.size(44.dp))
         Spacer(Modifier.height(20.dp))
-        Text(stage.ifBlank { "正在整理课程…" }, color = C.t2, fontSize = 15.sp)
+        Text(title, color = C.t1, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(8.dp))
+        Text(stage.ifBlank { "正在整理课程…" }, color = C.t2, fontSize = 15.sp)
+        Spacer(Modifier.height(14.dp))
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = Modifier.width(220.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
+            color = C.brand,
+            trackColor = C.line,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text("${(progress * 100).toInt()}% · 退出页面或切到后台也会继续生成", color = C.t3, fontSize = 11.sp)
+        Spacer(Modifier.height(4.dp))
         Text("分段整理 → 汇总章节 → 生成考点与脑图", color = C.t3, fontSize = 12.sp)
     }
 }
@@ -292,6 +243,7 @@ private fun LearnNoteDetail(
     onUpdate: (LearnNote) -> Unit,
     busy: Boolean, busyText: String,
     onBusy: (Boolean, String) -> Unit,
+    transcript: String = "",
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
@@ -316,6 +268,17 @@ private fun LearnNoteDetail(
                 Text("${LearnSubjects.label(note.subject)} · BiliLearn 教材精编",
                     color = C.t2, fontSize = 11.sp)
             }
+            // v3.5.3: 学习状态（未学 / 学习中 / 已学完），点一下切换
+            val statusLabel = when (note.status) {
+                "done" -> "已学完"; "learning" -> "学习中"; else -> "未学"
+            }
+            val nextStatus = when (note.status) {
+                "unread" -> "learning"; "learning" -> "done"; else -> "unread"
+            }
+            TextButton(
+                onClick = { onUpdate(note.copy(status = nextStatus, updatedAtMs = System.currentTimeMillis())) },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+            ) { Text(statusLabel, color = C.brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
             // v3.3.0: 是否把这份笔记存成 LaTeX，由用户点这一下决定
             TextButton(
                 onClick = { LearnExport.shareLatex(context, note) },
@@ -337,7 +300,7 @@ private fun LearnNoteDetail(
             LearnTab.MINDMAP -> MindmapTab(note, onSeek)
             LearnTab.REVIEW -> ReviewTab(note, wrongBook, onSeek, client, title, onUpdate, onBusy, busy, busyText)
             LearnTab.CHAT -> ChatTab(note, client, onSeek)
-            LearnTab.ENGLISH -> EnglishTab(note, onSeek)
+            LearnTab.ENGLISH -> EnglishTab(note, onSeek, transcript, client, onUpdate, onBusy, busy, busyText)
         }
     }
 }
@@ -961,8 +924,35 @@ internal fun ChatTab(note: LearnNote, client: com.bililite.ainotes.AiClient, onS
 
 // ---------------------------------------------------------------- 英语专项 Tab
 @Composable
-internal fun EnglishTab(note: LearnNote, onSeek: (Long) -> Unit) {
+internal fun EnglishTab(
+    note: LearnNote,
+    onSeek: (Long) -> Unit,
+    transcript: String = "",
+    client: com.bililite.ainotes.AiClient? = null,
+    onUpdate: ((LearnNote) -> Unit)? = null,
+    onBusy: (Boolean, String) -> Unit = { _, _ -> },
+    busy: Boolean = false,
+    busyText: String = "",
+) {
     var dictationAnswers by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    val scope = rememberCoroutineScope()
+    fun generateExtras() {
+        val c = client ?: return
+        if (transcript.isBlank()) return
+        onBusy(true, "生成英语专项…")
+        scope.launch {
+            try {
+                var enriched = LearnGenerator.englishExtras(c, note, transcript)
+                val dict = LearnGenerator.dictation(c, enriched, transcript)
+                if (dict.isNotEmpty()) enriched = enriched.copy(dictation = dict)
+                onUpdate?.invoke(enriched.copy(updatedAtMs = System.currentTimeMillis()))
+            } catch (_: Exception) {
+            } finally {
+                onBusy(false, "")
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize()) {
         item { Spacer(Modifier.height(8.dp)) }
         if (note.words.isNotEmpty()) {
@@ -1066,10 +1056,22 @@ internal fun EnglishTab(note: LearnNote, onSeek: (Long) -> Unit) {
             item {
                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("英语专项还没有生成", color = C.t1, fontSize = 14.sp)
-                    Text("在自测页生成题目后，词汇/听写随英语课程自动补齐", color = C.t2, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text("提取核心词汇、语音现象与精听听写（cloze）", color = C.t2, fontSize = 12.sp)
+                    if (transcript.isNotBlank() && client != null && onUpdate != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = { generateExtras() },
+                            enabled = !busy,
+                            colors = ButtonDefaults.buttonColors(containerColor = C.brand, contentColor = C.onBrand),
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("生成英语专项", fontWeight = FontWeight.SemiBold) }
+                    }
                 }
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+    if (busy && busyText.isNotBlank()) BusyOverlay(busyText)
     }
 }

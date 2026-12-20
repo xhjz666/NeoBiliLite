@@ -79,6 +79,9 @@ import com.bililite.data.Video
 import com.bililite.ui.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
@@ -429,6 +432,7 @@ private fun BiliAppContent() {
     }
     var tab by rememberSaveable { mutableIntStateOf(0) } // 0 首页 1 截图 2 番茄钟 3 娱乐 4 BiliLearn 5 我的
     var showAiNotesLibrary by rememberSaveable { mutableStateOf(false) }
+    val aiOpenScope = rememberCoroutineScope()
     // v3.4.0：BiliLearn 学习页打开时把底栏收起来，笔记占满整屏。
     var learnActive by rememberSaveable { mutableStateOf(false) }
     val glassNavItems = listOf(
@@ -680,7 +684,40 @@ private fun BiliAppContent() {
         }
         if (showAiNotesLibrary) {
             PageEnter {
-                com.bililite.ainotes.AiNotesLibraryScreen(onDismiss = ::navigateBack)
+                com.bililite.ainotes.AiNotesLibraryScreen(
+                    onDismiss = ::navigateBack,
+                    onOpenVideo = { bvid, cid, title, posMs ->
+                        showAiNotesLibrary = false
+                        aiOpenScope.launch {
+                            val known = vm.vids.firstOrNull { it.bvid == bvid }
+                            val data = runCatching {
+                                withContext(Dispatchers.IO) { vm.api.videoView(bvid) }.optJSONObject("data")
+                            }.getOrNull()
+                            val video = Video(
+                                id = data?.optLong("aid")?.takeIf { it > 0L } ?: known?.id ?: 0L,
+                                bvid = bvid,
+                                cid = cid.takeIf { it > 0L }
+                                    ?: data?.optLong("cid")?.takeIf { it > 0L }
+                                    ?: known?.cid ?: 0L,
+                                upId = data?.optJSONObject("owner")?.optString("mid")
+                                    ?: known?.upId.orEmpty(),
+                                title = data?.optString("title")?.ifBlank { title }
+                                    ?: known?.title ?: title,
+                                durationSec = data?.optInt("duration")
+                                    ?: known?.durationSec ?: 0,
+                                pic = data?.optString("pic")?.let {
+                                    if (it.startsWith("//")) "https:$it" else it
+                                } ?: known?.pic.orEmpty(),
+                            )
+                            playing = PlaybackEntry(
+                                PlayReq(video, listOf(video)),
+                                cid = video.cid,
+                                seekSec = ((posMs ?: 0L) / 1000L).coerceAtLeast(0L),
+                                resume = posMs == null,
+                            )
+                        }
+                    },
+                )
             }
             return@Box
         }
@@ -770,6 +807,13 @@ private fun BiliAppContent() {
                     onOpenAgent = {
                         if (guestMode) showAiLoginPrompt = true else tab = 4
                     },
+                )
+            }
+            // v3.5.3：BiliLearn 后台生成进度（离开学习页也持续显示）
+            if (!learnActive) {
+                com.bililite.learn.LearnJobBanner(
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 108.dp),
+                    onClick = { tab = 4 },
                 )
             }
             // v3.2.0：手机与平板共用同一个浮动 Dock。平板居中限宽成岛，手机贴底满宽。

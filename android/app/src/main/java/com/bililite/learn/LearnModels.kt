@@ -262,6 +262,8 @@ data class LearnNote(
     var words: List<LearnWord> = emptyList(),
     var pronunciations: List<String> = emptyList(),
     var dictation: List<LearnDictation> = emptyList(),
+    /** v3.5.3: 学习状态 unread 未学 / learning 学习中 / done 已学完 */
+    var status: String = "unread",
 ) {
     /** 笔记内所有时间戳锚点（章节 + 小节 + 考点跳转用）。 */
     val anchors: List<Pair<String, Long>>
@@ -288,6 +290,7 @@ data class LearnNote(
                 .put("answers", JSONArray(d.answers)).put("translation", d.translation)
                 .put("hint", d.hint).put("time_stamp", d.timeStamp)
         }))
+        put("status", status)
     }
 
     companion object {
@@ -327,6 +330,7 @@ data class LearnNote(
                         }
                     }
                 } ?: emptyList(),
+                status = o.optString("status", "unread").ifBlank { "unread" },
             )
         }
     }

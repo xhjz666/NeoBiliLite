@@ -141,7 +141,9 @@ class AiClient(private val store: AiNotesStore) {    suspend fun send(
                 throw AiNotesException("模型未返回画面记录。请补充字幕或更换支持图片的模型。")
             }
         }
-        val frameIds = if (isSummary) emptyList()
+        // v3.5.3 fix: 只有用户明确勾选「发送本次截图」才把截图关联到本轮消息，
+        // 否则不带上历史 captureId，避免没勾选也显示/引用旧截图。
+        val frameIds = if (isSummary || !sendFrame) emptyList()
                        else listOfNotNull(frameId?.takeIf { existing?.frames?.any { f -> f.id == it } == true })
         val userMessage = AiChatMessage(
             role = AiRole.USER, content = normalizedPrompt, timestampMs = timestamp,
@@ -333,7 +335,7 @@ class AiClient(private val store: AiNotesStore) {    suspend fun send(
             timestampMs = timestamp,
             kind = if (mode == AiRequestMode.SUMMARY) AiMessageKind.SUMMARY else AiMessageKind.QUESTION,
             // v1.2.0 fix: SUMMARY 消息不关联 frameIds（抽帧不落盘，关联后 UI 渲染空占位）
-            frameIds = if (mode == AiRequestMode.SUMMARY) emptyList()
+            frameIds = if (mode == AiRequestMode.SUMMARY || !sendFrame) emptyList()
                        else listOfNotNull(frameId?.takeIf { existing?.frames?.any { f -> f.id == it } == true })
         )
         val allFrameBytes = listOfNotNull(currentFrame?.second) + extraFrames

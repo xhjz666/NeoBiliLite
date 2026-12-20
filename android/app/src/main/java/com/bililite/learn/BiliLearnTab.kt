@@ -83,13 +83,17 @@ fun BiliLearnTabScreen(
     var course by remember { mutableStateOf<LearnCourseSource.Course?>(null) }
     var openError by remember { mutableStateOf("") }
     var showLibrary by remember { mutableStateOf(false) }
+    var viewingNote by remember { mutableStateOf<LearnNote?>(null) }
+    val revision by LearnStore.revision.collectAsState()
+    val jobs by LearnJobManager.jobs.collectAsState()
 
-    LaunchedEffect(Unit) {
+    // v3.5.3: 任何地方生成/删除笔记后自动刷新，底栏始终能看到最新和之前生成的笔记
+    LaunchedEffect(revision) {
         notes = withContext(Dispatchers.IO) { LearnStore.list(ctx) }
     }
 
-    // 已打开一门课：交给学习页；打开期间通知主界面把 Dock 收起来，给笔记让出全屏。
-    val active = course != null
+    // 已打开课程/笔记/笔记库：通知主界面把 Dock 收起来，给全屏内容让位。
+    val active = course != null || viewingNote != null || showLibrary
     LaunchedEffect(active) { onLearnActive(active) }
     DisposableEffect(Unit) { onDispose { onLearnActive(false) } }
 
@@ -199,6 +203,47 @@ fun BiliLearnTabScreen(
                     }
                 }
 
+                val activeJobs = jobs.filter { it.running || it.status == "failed" }
+                if (activeJobs.isNotEmpty()) {
+                    items(activeJobs, key = { "job:" + it.id }) { job ->
+                        if (job.running) {
+                            TeakCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = C.brand)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(job.title.ifBlank { job.bvid }, color = C.t1, fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${job.stage.ifBlank { "正在生成学习笔记…" }} · ${(job.progress * 100).toInt()}%",
+                                            color = C.t2, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                LinearProgressIndicator(
+                                    progress = { job.progress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                                    color = C.brand, trackColor = C.line,
+                                )
+                            }
+                        } else {
+                            TeakCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("生成失败 · ${job.title.ifBlank { job.bvid }}", color = C.t1,
+                                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(job.error.ifBlank { "请重试" }, color = C.t2, fontSize = 11.sp,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    TextButton(onClick = {
+                                        LearnJobManager.dismissFailed(ctx, job.id)
+                                    }) { Text("知道了", color = C.brand, fontSize = 12.sp) }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (searchError.isNotBlank()) {
                     item { Text(searchError, color = C.t2, fontSize = 12.sp) }
                 }
@@ -255,12 +300,18 @@ fun BiliLearnTabScreen(
                             color = C.t2, fontSize = 12.sp, lineHeight = 18.sp)
                     }
                 } else {
-                    items(notes.take(4), key = { "n" + it.bvid }) { n ->
+                    items(notes, key = { "n" + it.bvid }) { n ->
                         CourseRow(
                             title = n.title,
-                            meta = "${LearnSubjects.label(n.subject)} · ${n.chapters.size} 章" +
-                                if (n.quiz.isNotEmpty()) " · ${n.quiz.size} 题" else "",
-                            onClick = { opening = CoursePick(n.bvid, n.cid.takeIf { it > 0 }, n.title) },
+                            meta = buildString {
+                                append(LearnSubjects.label(n.subject)).append(" · ").append(n.chapters.size).append(" 章")
+                                if (n.quiz.isNotEmpty()) append(" · ").append(n.quiz.size).append(" 题")
+                                if (n.words.isNotEmpty()) append(" · ").append(n.words.size).append(" 词")
+                                append(" · ").append(when (n.status) {
+                                    "done" -> "已学完"; "learning" -> "学习中"; else -> "未学"
+                                })
+                            },
+                            onClick = { viewingNote = n },
                         )
                     }
                 }
@@ -339,6 +390,11 @@ fun BiliLearnTabScreen(
                 },
                 partLabel = c.partTitle,
             )
+        }
+
+        // v3.5.3: 直接打开已保存的笔记（不需要重新拉字幕/联网）
+        viewingNote?.let { n ->
+            LearnNoteViewer(note = n, onBack = { viewingNote = null })
         }
 
         if (showLibrary) {

@@ -9,19 +9,15 @@ android {
     compileSdk = 36
     buildToolsVersion = "36.0.0"
     defaultConfig { applicationId = "com.bililite.ai"; minSdk = 24; targetSdk = 35
-        versionCode = 41; versionName = "3.5.2" }
-    // v2.0 打包：签名信息从 Gradle 属性读取（可放 ~/.gradle/gradle.properties），
-    // 未提供时 release 回退到 debug 签名，保证任何人拉下源码都能直接构建。
-    val releaseStore = (project.findProperty("NEOBILI_STORE_FILE") as String?)
-        ?: System.getenv("NEOBILI_STORE_FILE")
+        versionCode = 42; versionName = "3.5.3" }
+    // v3.5.3: 统一使用项目自带的发布签名（keystore/bililite-ai.p12），
+    // 不再回退 debug 签名；所有 Release APK 签名一致，可直接覆盖升级。
     signingConfigs {
-        if (!releaseStore.isNullOrBlank()) {
-            create("release") {
-                storeFile = file(releaseStore)
-                storePassword = project.findProperty("NEOBILI_STORE_PASSWORD") as String?
-                keyAlias = project.findProperty("NEOBILI_KEY_ALIAS") as String?
-                keyPassword = project.findProperty("NEOBILI_KEY_PASSWORD") as String?
-            }
+        create("release") {
+            storeFile = rootProject.file("keystore/bililite-ai.p12")
+            storePassword = "8ef59f842865407e9e10aa49b5c6da6f"
+            keyAlias = "bililite-ai"
+            keyPassword = "8ef59f842865407e9e10aa49b5c6da6f"
         }
     }
     buildTypes {
@@ -30,9 +26,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // v2.0 打包：有正式密钥就用正式密钥，否则沿用 debug 签名便于自测安装
-            signingConfig = if (!releaseStore.isNullOrBlank())
-                signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
         debug { isDebuggable = true }
     }

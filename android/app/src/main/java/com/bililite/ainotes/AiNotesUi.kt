@@ -338,8 +338,8 @@ internal fun AiConversationDialog(
                     feedback = AiFeedback("请先设置你的 API Key。", true)
                     return@launch
                 }
-                // 截图只在明确选择发送时保存。
-                var resolvedFrameId = captureId
+                // 截图只在明确选择发送时保存与关联；未勾选时绝不复用历史 captureId。
+                var resolvedFrameId: String? = if (attachRequested) captureId else null
                 if (attachRequested && resolvedFrameId == null) {
                     val source = launch.frame
                     if (source != null && !source.isRecycled) {
@@ -589,7 +589,7 @@ internal fun AiConversationDialog(
             currentPosition?.let(::aiTimestamp),
             if (mode == AiRequestMode.SUMMARY) "本分集" else null,
             baseContext,
-            if (captureId != null) "截图已本地保存" else null,
+            if (sendCapture && frameAvailable) "将附带本次截图" else null,
         ).joinToString(" · ")
         Text(contextLabel, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
             style = MaterialTheme.typography.bodySmall, color = C.t2, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -630,8 +630,8 @@ internal fun AiConversationDialog(
                             }, enabled = !sending)
                     }
                 }
-                val linked = messages.flatMap { it.frameIds }.toSet()
-                val looseFrames = thread?.frames.orEmpty().filter { it.id !in linked }
+                // v3.5.3 fix: 不再展示未关联到任何消息的「已保存画面」，
+                // 未勾选「发送本次截图」时对话里不出现任何截图，避免误以为截图已发送。
                 // v2.9.0: 思考逐字上屏；正文一开始就自动折叠（用户仍可点开）。
                 if (sending && streamingThinking.isNotEmpty()) item(key = "thinking") {
                     ThinkingBlock(streamingThinking, live = true, collapseSignal = thinkingCollapsed)
@@ -648,16 +648,7 @@ internal fun AiConversationDialog(
                 if (!sending && partialText.isNotEmpty()) item(key = "partial") {
                     PartialBubble(partialText)
                 }
-                if (looseFrames.isNotEmpty()) item {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("已保存画面", style = MaterialTheme.typography.labelMedium, color = C.t2)
-                        looseFrames.forEach { frame ->
-                            SavedFrame(store, frame, Modifier.fillMaxWidth().height(128.dp)) { image = it }
-                        }
-                    }
-                }
-                if (messages.isEmpty() && !showContext && looseFrames.isEmpty()) item {
+                if (messages.isEmpty() && !showContext) item {
                     Text(if (textContext) "开始一条视频笔记" else "缺少字幕；可补充文字材料。",
                         modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = C.t2)
                 }
