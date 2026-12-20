@@ -1,0 +1,14 @@
+.DS_Store
+*.xcuserstate
+xcuserdata/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+android/.idea/
+ios/build/
+ios/DerivedData/
+ios/NeoBiliLite.xcodeproj/
+ios/NeoBiliLite/Info.plist
+*.log
