@@ -212,7 +212,7 @@ final class PlayerEngine: ObservableObject {
                     attach(p)
                     if startAt > 1 {
                         let target = CMTime(seconds: startAt, preferredTimescale: 600)
-                        p.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+                        p.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
                     }
                     p.playImmediately(atRate: playbackRate)
                     self.isPlaying = true
@@ -236,7 +236,7 @@ final class PlayerEngine: ObservableObject {
         guard let p = player else { return }
         if p.rate == 0 {
             if duration > 0 && currentTime >= duration - 0.5 {
-                p.seek(to: .zero)
+                p.seek(to: .zero) { _ in }
                 currentTime = 0
             }
             p.playImmediately(atRate: playbackRate)
@@ -251,7 +251,7 @@ final class PlayerEngine: ObservableObject {
         guard let p = player else { return }
         let upper = duration > 0 ? duration : t
         let clamped = max(0, min(t, upper))
-        p.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        p.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
         currentTime = clamped
     }
 
