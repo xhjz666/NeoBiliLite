@@ -1157,6 +1157,8 @@ private fun Player(
     // v0.3.1: 缓冲进度(毫秒) + 重试触发 + 清晰度
     var bufferedMs by remember { mutableStateOf(0L) }
     var retryToken by remember { mutableStateOf(0) }
+    // 所有备用 CDN 都失败后，重新请求一次 playurl（旧地址过期/403 时能换到新地址）
+    var errRefetched by remember(bvid, cid) { mutableStateOf(false) }
     var qualityList by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) } // qn -> 描述
     // v0.4.4: 清晰度全局统一——从 SharedPreferences 读取上次选择,而非每次重置为 64
     var currentQn by remember {
@@ -1324,6 +1326,7 @@ private fun Player(
             if (pendingPageSeek?.cid != cid) pendingPageSeek = null
         }
         saveLoadedProgress(force = true)
+        errRefetched = false
         err = ""
         playingLocal = false
         url = ""
@@ -1354,7 +1357,7 @@ private fun Player(
         aiSubtitleGenerating = false; asrProgress = 0; asrCueCount = 0; asrStage = ""; aiHint = ""
 
         fun prepareSource(source: String) {
-            applySource(ctx, exo, source, onError = { err = it })
+            applySource(ctx, exo, source, onError = { err = it }, referer = videoReferer(bvid))
             loadedCid = cid
             if (bridgeCid != cid) {
                 bridgeCid = cid
@@ -1474,17 +1477,17 @@ private fun Player(
         if (nextBackup != null) {
             com.bililite.core.BiliLog.w("Player", "${stallLimit}s 未出画面，切换备用 CDN ${backupIdx + 1}/${backupUrls.size}")
             backupIdx += 1
-            applySource(ctx, exo, nextBackup)
+            applySource(ctx, exo, nextBackup, referer = videoReferer(bvid))
             if (pos > 0) exo.seekTo(pos)
             exo.playWhenReady = playing
             exo.prepare()
             err = ""; slowStartNote = "已切换备用线路，正在加载…"
         } else if (dashFallback.isNotEmpty() && !usingDash &&
-                   kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dashReachable(dashFallback) }) {
+                   kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dashReachable(dashFallback, videoReferer(bvid)) }) {
             if (playerReleased.get() || loadedCid != cid || latestCid != cid) return@LaunchedEffect
             com.bililite.core.BiliLog.w("Player", "${stallLimit}s 未出画面，切换 DASH 快速线路（分片流起播快）")
             usingDash = true
-            applySource(ctx, exo, dashFallback)
+            applySource(ctx, exo, dashFallback, referer = videoReferer(bvid))
             if (pos > 0) exo.seekTo(pos)
             exo.playWhenReady = playing
             exo.prepare()
@@ -1537,11 +1540,18 @@ private fun Player(
                     val playing = exo.playWhenReady
                     com.bililite.core.BiliLog.w("Player",
                         "切换备用源 ${backupIdx}/${backupUrls.size} 重试（${error.errorCodeName}）")
-                    applySource(ctx, exo, next)
+                    applySource(ctx, exo, next, referer = videoReferer(bvid))
                     if (pos > 0) exo.seekTo(pos)
                     exo.playWhenReady = playing
                     exo.prepare()
                     err = ""
+                    return
+                }
+                if (!errRefetched) {
+                    errRefetched = true
+                    err = "播放地址失效，正在重新获取…"
+                    frameReady = false
+                    retryToken++
                     return
                 }
                 err = "播放中断：${error.errorCodeName}\n可点重试或切换清晰度"
@@ -2789,7 +2799,10 @@ private val sharedOkHttp by lazy {
 
 /** v1.1.3: 切快速线路前的轻量连通性探测（只取 1KB，2 秒内出结果）。
  *  避免从一个不可达节点跳到另一个不可达节点、白白多等一个超时周期。 */
-private fun dashReachable(src: String): Boolean = try {
+private fun videoReferer(bvid: String): String =
+    if (bvid.isBlank()) "https://www.bilibili.com/" else "https://www.bilibili.com/video/$bvid"
+
+private fun dashReachable(src: String, referer: String = "https://www.bilibili.com/"): Boolean = try {
     // v1.2.0 fix: 原来只探测视频轨；音频轨不可达时切换 DASH 仍会黑屏/无声。
     // 现在视频轨与音频轨都必须在 2 秒内可连通（各取 1KB）。
     val body = src.removePrefix("dash:")
@@ -2797,7 +2810,7 @@ private fun dashReachable(src: String): Boolean = try {
     val urls = listOfNotNull(parts.getOrNull(0), parts.getOrNull(1)).filter { it.isNotBlank() }
     if (urls.isEmpty()) false else urls.all { u ->
         val req = okhttp3.Request.Builder().url(if (u.startsWith("http://")) "https://" + u.substringAfter("http://") else u)
-            .header("Referer", "https://www.bilibili.com/")
+            .header("Referer", referer)
             .header("Range", "bytes=0-1023")
             .build()
         val call = sharedOkHttp.newCall(req)
@@ -2806,13 +2819,15 @@ private fun dashReachable(src: String): Boolean = try {
 } catch (_: Throwable) { false }
 
 private fun applySource(ctx: android.content.Context, e: ExoPlayer, url: String,
-                        onError: (String) -> Unit = {}) {
+                        onError: (String) -> Unit = {},
+                        referer: String = "https://www.bilibili.com/") {
     fun https(u: String): String = if (u.startsWith("http://")) "https://" + u.substringAfter("http://") else u
 
     // v0.4.4 关键修复:统一用 DefaultDataSource(http/https→OkHttp,file://→FileDataSource)。
     val okhttp = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(sharedOkHttp).apply {
         setUserAgent("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/122.0 Mobile Safari/537.36")
-        setDefaultRequestProperties(mapOf("Referer" to "https://www.bilibili.com/"))
+        // 部分 CDN 会校验 Referer 里的视频路径与请求的 BV 号是否一致，只给首页会返回 403
+        setDefaultRequestProperties(mapOf("Referer" to referer))
     }
     val ds = androidx.media3.datasource.DefaultDataSource.Factory(ctx, okhttp)
 

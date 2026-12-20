@@ -19,6 +19,7 @@ enum MarkdownAssets {
     static let autoRender: String = read("auto-render.min", "js")
     static let katexCss: String = read("katex-nofonts", "css")
     static let katexFontsCss: String = read("katex-fonts", "css")
+    static let mermaid: String = read("mermaid.min", "js")
 }
 
 private func escapeHTML(_ s: String) -> String {
@@ -35,7 +36,7 @@ private func escapeHTML(_ s: String) -> String {
     return out
 }
 
-private func buildMarkdownHTML(markdown: String, dark: Bool) -> String {
+private func buildMarkdownHTML(markdown: String, dark: Bool, hasMermaid: Bool = false) -> String {
     let textColor = dark ? "#ECEFF3" : "#1C2430"
     let subColor = dark ? "#9AA6B6" : "#63708A"
     let linkColor = dark ? "#7FD8CE" : "#146B63"
@@ -67,6 +68,9 @@ private func buildMarkdownHTML(markdown: String, dark: Bool) -> String {
     html += "img{max-width:100%;height:auto;border-radius:10px;margin:8px 0;}"
     html += "hr{border:none;height:1px;background:\(border);margin:16px 0;}"
     html += ".katex-display{background:\(cardBg);border:1px solid \(border);border-radius:10px;padding:10px;margin:12px 0;overflow-x:auto;}"
+    html += ".mermaid{background:\(cardBg);border:1px solid \(border);border-radius:12px;padding:12px 8px;margin:12px 0;overflow-x:auto;text-align:center;}"
+    html += ".mermaid svg{max-width:100%;height:auto;}"
+    html += "html{-webkit-text-size-adjust:100%;}"
     html += "</style>"
     if !MarkdownAssets.katexCss.isEmpty {
         html += "<style>\(MarkdownAssets.katexCss)</style>"
@@ -85,6 +89,9 @@ private func buildMarkdownHTML(markdown: String, dark: Bool) -> String {
     if !MarkdownAssets.autoRender.isEmpty {
         html += "<script>\(MarkdownAssets.autoRender)</script>"
     }
+    if hasMermaid && !MarkdownAssets.mermaid.isEmpty {
+        html += "<script>\(MarkdownAssets.mermaid)</script>"
+    }
     html += "<script>"
     html += "var md=document.getElementById('src').value;var el=document.getElementById('content');"
     html += "try{el.innerHTML=(window.marked&&marked.parse)?marked.parse(md):marked(md);}catch(e){el.textContent=md;}"
@@ -95,6 +102,11 @@ private func buildMarkdownHTML(markdown: String, dark: Bool) -> String {
     html += "{left:'$',right:'$',display:false}"
     html += "],throwOnError:false});}catch(e){}}"
     html += "function report(){try{var h=Math.max(document.documentElement.scrollHeight||0,document.body.scrollHeight||0,document.body.offsetHeight||0);if(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.neo){window.webkit.messageHandlers.neo.postMessage({h:h});}}catch(e){}}"
+    if hasMermaid {
+        html += "var mbs=el.querySelectorAll('pre code.language-mermaid,pre code.lang-mermaid');"
+        html += "for(var mi=0;mi<mbs.length;mi++){var mc=mbs[mi];var mdv=document.createElement('div');mdv.className='mermaid';mdv.textContent=mc.textContent;var mp=mc.parentNode;if(mp&&mp.parentNode){mp.parentNode.replaceChild(mdv,mp);}else if(mp){mp.replaceWith(mdv);}}"
+        html += "if(window.mermaid&&el.querySelector('.mermaid')){try{mermaid.initialize({startOnLoad:false,securityLevel:'loose',theme:\(dark ? "'dark'" : "'default'"),themeVariables:{fontSize:'13px'}});mermaid.run({querySelector:'#content .mermaid'}).then(function(){report();setTimeout(report,300);setTimeout(report,800);});}catch(e){}}"
+    }
     html += "report();setTimeout(report,120);setTimeout(report,400);setTimeout(report,1000);"
     html += "try{if(window.ResizeObserver){new ResizeObserver(report).observe(document.body);}}catch(e){}"
     html += "</script></body></html>"
@@ -147,7 +159,7 @@ struct MarkdownWebView: UIViewRepresentable {
             let key = "\(dark ? "D" : "L")-\(markdown)"
             if key == lastKey { return }
             lastKey = key
-            let html = buildMarkdownHTML(markdown: markdown, dark: dark)
+            let html = buildMarkdownHTML(markdown: markdown, dark: dark, hasMermaid: markdown.contains("```mermaid"))
             webView?.loadHTMLString(html, baseURL: nil)
         }
 

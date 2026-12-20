@@ -243,7 +243,7 @@ fun BoxScope.AgentIslandOverlay(
                 LiquidGlassPanel(
                     modifier = Modifier.matchParentSize(),
                     shape = CircleShape,
-                    style = GlassStyle.round(27.dp),
+                    style = GlassStyle.round(27.dp).copy(tintAlpha = 0.42f, blurSigma = 8f),
                     alpha = state.alpha,
                 ) {}
                 Box(
@@ -288,7 +288,7 @@ private fun AgentIslandExpanded(
     LiquidGlassPanel(
         modifier = modifier,
         shape = shape,
-        style = GlassStyle.capsule(28.dp),
+        style = GlassStyle.capsule(28.dp).copy(tintAlpha = 0.46f, blurSigma = 8f),
         alpha = state.alpha,
     ) {
         Box(Modifier.matchParentSize()) {
@@ -319,7 +319,7 @@ private fun AgentIslandExpanded(
                     Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .padding(start = 10.dp, end = 4.dp, bottom = 6.dp),
+                        .padding(start = 10.dp, end = 24.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
@@ -355,10 +355,11 @@ private fun AgentIslandExpanded(
                             Spacer(Modifier.height(2.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "AI 提炼章节与学习笔记",
+                                    "AI 提炼章节与笔记",
                                     color = C.t2,
                                     fontSize = 11.sp,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -366,7 +367,7 @@ private fun AgentIslandExpanded(
                     }
                     // 透明度 / 大小设置
                     Box(
-                        Modifier.size(30.dp).clip(CircleShape)
+                        Modifier.size(28.dp).clip(CircleShape)
                             .teakClickable { state.showTune = !state.showTune },
                         contentAlignment = Alignment.Center
                     ) {
@@ -379,7 +380,7 @@ private fun AgentIslandExpanded(
                     }
                     // 收起
                     Box(
-                        Modifier.size(30.dp).clip(CircleShape)
+                        Modifier.size(28.dp).clip(CircleShape)
                             .teakClickable { onCollapse() },
                         contentAlignment = Alignment.Center
                     ) {
@@ -390,13 +391,6 @@ private fun AgentIslandExpanded(
                             modifier = Modifier.size(15.dp)
                         )
                     }
-                    Icon(
-                        Icons.Filled.ChevronRight,
-                        contentDescription = null,
-                        tint = C.t2,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(2.dp))
                 }
                 if (state.showTune) {
                     Column(
@@ -448,18 +442,17 @@ private fun AgentIslandExpanded(
                     },
                 contentAlignment = Alignment.BottomEnd
             ) {
-                // 两条斜线提示可缩放
+                // 标准右下缩放手柄：两条平行斜线
                 Box(
                     Modifier
-                        .padding(6.dp)
-                        .size(10.dp)
+                        .padding(7.dp)
+                        .size(9.dp)
                         .drawBehind {
-                            val stroke = C.t2.copy(alpha = 0.55f)
+                            val stroke = C.t2.copy(alpha = 0.5f)
                             val w = size.width
                             val h = size.height
-                            drawLine(stroke, Offset(w - 2f, h * 0.15f), Offset(w - 2f, h - 2f), strokeWidth = 1.5f)
-                            drawLine(stroke, Offset(w * 0.15f, h - 2f), Offset(w - 2f, h - 2f), strokeWidth = 1.5f)
-                            drawLine(stroke, Offset(w * 0.35f, h * 0.65f), Offset(w * 0.65f, h * 0.35f), strokeWidth = 1.2f)
+                            drawLine(stroke, Offset(w * 0.30f, h), Offset(w, h * 0.30f), strokeWidth = 1.3f)
+                            drawLine(stroke, Offset(w * 0.62f, h), Offset(w, h * 0.62f), strokeWidth = 1.3f)
                         }
                 )
             }

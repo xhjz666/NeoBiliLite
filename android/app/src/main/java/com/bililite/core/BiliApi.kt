@@ -444,8 +444,9 @@ class BiliApi(private val ctx: Context) {
         return false
     }
 
-    private fun pickDashUrl(o: JSONObject): String {
-        val cands = ArrayList<String>(4)
+    /** 一条 DASH 轨道的全部候选 CDN（baseUrl + backupUrl），按可用性排序。 */
+    private fun dashUrlCandidates(o: JSONObject): List<String> {
+        val cands = LinkedHashSet<String>()
         o.optString("baseUrl", "").ifBlank { o.optString("base_url", "") }
             .takeIf { it.isNotBlank() }?.let { cands += it }
         (o.optJSONArray("backupUrl") ?: o.optJSONArray("backup_url"))?.let { a ->
@@ -453,12 +454,14 @@ class BiliApi(private val ctx: Context) {
                 a.optString(i).takeIf { it.isNotBlank() }?.let { cands += it }
             }
         }
-        if (cands.isEmpty()) return ""
-        // 依次：正式 upos CDN → 非边缘节点 → 实在没有就用第一个
-        return cands.firstOrNull { it.contains("upos-") }
-            ?: cands.firstOrNull { !isEdgeNode(it) }
-            ?: cands.first()
+        if (cands.isEmpty()) return emptyList()
+        // 依次：正式 upos CDN → 非边缘节点 → 边缘节点（保持原始顺序）
+        return cands.filter { it.contains("upos-") } +
+            cands.filter { !it.contains("upos-") && !isEdgeNode(it) } +
+            cands.filter { !it.contains("upos-") && isEdgeNode(it) }
     }
+
+    private fun pickDashUrl(o: JSONObject): String = dashUrlCandidates(o).firstOrNull() ?: ""
 
     /**
      * 从 DASH 响应里挑一条「视频+音频」组合，返回 "dash:v|a"。
@@ -647,13 +650,22 @@ class BiliApi(private val ctx: Context) {
         val wbiList = dashList(wbiDash, "video")
         if (wbiList.isNotEmpty()) {
             val vTrack = pickDashVideoTrack(wbiList, qn)
-            val vUrl = vTrack?.let { pickDashUrl(it) } ?: ""
+            val vCands = vTrack?.let { dashUrlCandidates(it) } ?: emptyList()
+            val vUrl = vCands.firstOrNull() ?: ""
             if (vUrl.isNotEmpty()) {
-                val aUrl = pickDashAudioTrack(dashList(wbiDash, "audio"))?.let { pickDashUrl(it) } ?: ""
+                val aCands = pickDashAudioTrack(dashList(wbiDash, "audio"))?.let { dashUrlCandidates(it) } ?: emptyList()
+                val aUrl = aCands.firstOrNull() ?: ""
                 videoUrl = vUrl
                 audioUrl = aUrl
                 usedDash = true
                 backups.add(if (aUrl.isNotEmpty()) "dash:$vUrl|$aUrl" else vUrl)
+                // 同轨其他 CDN 作为备用播放源：主 CDN 返回 403/404 时自动换源，不再直接「播放中断」
+                vCands.drop(1).take(2).forEach { altV ->
+                    backups.add(if (aUrl.isNotEmpty()) "dash:$altV|$aUrl" else altV)
+                }
+                aCands.drop(1).take(2).forEach { altA ->
+                    backups.add("dash:$vUrl|$altA")
+                }
             }
         }
 
@@ -674,11 +686,19 @@ class BiliApi(private val ctx: Context) {
             val dashList2 = dashList(dash, "video")
             if (dashList2.isNotEmpty()) {
                 val vTrack = pickDashVideoTrack(dashList2, qn)
-                val vUrl = vTrack?.let { pickDashUrl(it) } ?: ""
+                val vCands = vTrack?.let { dashUrlCandidates(it) } ?: emptyList()
+                val vUrl = vCands.firstOrNull() ?: ""
                 if (vUrl.isNotEmpty()) {
-                    val aUrl = pickDashAudioTrack(dashList(dash, "audio"))?.let { pickDashUrl(it) } ?: ""
+                    val aCands = pickDashAudioTrack(dashList(dash, "audio"))?.let { dashUrlCandidates(it) } ?: emptyList()
+                    val aUrl = aCands.firstOrNull() ?: ""
                     videoUrl = vUrl; audioUrl = aUrl; usedDash = true
                     backups.add(if (aUrl.isNotEmpty()) "dash:$vUrl|$aUrl" else vUrl)
+                    vCands.drop(1).take(2).forEach { altV ->
+                        backups.add(if (aUrl.isNotEmpty()) "dash:$altV|$aUrl" else altV)
+                    }
+                    aCands.drop(1).take(2).forEach { altA ->
+                        backups.add("dash:$vUrl|$altA")
+                    }
                 }
             }
             val durlObj = d?.optJSONArray("durl")?.optJSONObject(0)

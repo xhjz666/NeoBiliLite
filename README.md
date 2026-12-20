@@ -47,8 +47,8 @@
 
 | 文件 | 平台 | 说明 |
 |---|---|---|
-| `NeoBiliLite-3.5.3.apk` | Android 7.0+（API 24+） | 统一发布签名，可直接覆盖升级 |
-| `NeoBiliLite-3.5.3-unsigned.ipa` | iOS 16+ | 未签名包，需用 Sideloadly / AltStore / TrollStore 或自签证书重签 |
+| `NeoBiliLite-3.5.4.apk` | Android 7.0+（API 24+） | 统一发布签名，可直接覆盖升级 |
+| `NeoBiliLite-3.5.4-unsigned.ipa` | iOS 16+ | 未签名包，需用 Sideloadly / AltStore / TrollStore 或自签证书重签 |
 
 > 首次安装若提示「未知来源」，请在系统设置中允许对应安装器。IPA 未经签名无法直接安装属正常现象。
 
@@ -58,7 +58,7 @@
 
 ## 🗒 更新日志
 
-最新版本的变化见 [docs/RELEASE_NOTES_v3.5.3.md](docs/RELEASE_NOTES_v3.5.3.md)，历史版本见 [Releases](https://github.com/xhjz666/NeoBiliLite/releases)。
+最新版本的变化见 [docs/RELEASE_NOTES_v3.5.4.md](docs/RELEASE_NOTES_v3.5.4.md)，历史版本见 [Releases](https://github.com/xhjz666/NeoBiliLite/releases)。
 
 ---
 

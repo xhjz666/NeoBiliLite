@@ -91,6 +91,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.bililite.core.BiliTheme
 import com.bililite.core.C
+import com.bililite.core.LocalLiquidState
+import io.github.fletchmckee.liquid.liquefiable
+import io.github.fletchmckee.liquid.liquid
+import io.github.fletchmckee.liquid.rememberLiquidState
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -127,10 +131,15 @@ val LocalLiquidGlass = compositionLocalOf<LiquidGlassState?> { null }
 /**
  * 玻璃背景宿主。
  *
- * 把 [content] 录进一张离屏图层供玻璃采样；[overlay] 是玻璃面板/浮岛/底栏，
- * 它们与采样层是兄弟节点（不会自我采样），但仍在同一个 LocalLiquidGlass 下，
- * 因此能拿到真实背景。旧版把面板写在宿主外面，Local 为 null，面板只能走兜底
- * 纯色——这既造成「假玻璃」，也让部分面板在特定帧变成黑块。
+ * v3.5.4：改用 fletchmckee/liquid 的背景采样（Modifier.liquefiable + Modifier.liquid）。
+ * 旧版自己用 GraphicsLayer 录屏再在带 RenderEffect 的 Canvas 内 drawLayer，HWUI 不会把
+ * 嵌套图层画进着色器输入纹理，结果玻璃实际采到的是 drawRect 的白色兜底——底栏/AI 岛
+ * 变成一整块不透明白色，看不到下面的列表。
+ *
+ * 现在的层级：
+ *  · [content] 标 `liquefiable`，作为采样源（要求内部不再出现 liquid 节点：内容里
+ *    sampling=false 的小面板走纯半透明分支，不会触发递归）。
+ *  · [overlay] 里的玻璃面板与采样源是兄弟节点，通过同一个 LiquidState 采样真实像素。
  */
 @Composable
 fun LiquidGlassHost(
@@ -140,12 +149,14 @@ fun LiquidGlassHost(
     content: @Composable () -> Unit,
 ) {
     val state = remember { LiquidGlassState() }
-    val layer = rememberGraphicsLayer()
-    SideEffect { state.layer = layer }
+    val liquidState = rememberLiquidState()
     val on = LiquidGlass.enabled && active
     state.active = on
 
-    CompositionLocalProvider(LocalLiquidGlass provides state) {
+    CompositionLocalProvider(
+        LocalLiquidGlass provides state,
+        LocalLiquidState provides if (on) liquidState else null,
+    ) {
         Box(
             modifier
                 .onGloballyPositioned {
@@ -153,23 +164,11 @@ fun LiquidGlassHost(
                     state.sourceSize = it.size
                 }
         ) {
-            if (on) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .drawWithContent {
-                            val w = size.width.roundToInt().coerceAtLeast(1)
-                            val h = size.height.roundToInt().coerceAtLeast(1)
-                            layer.record(this, layoutDirection, IntSize(w, h)) {
-                                this@drawWithContent.drawContent()
-                            }
-                            drawLayer(layer)
-                            state.frame++
-                        }
-                ) { content() }
-            } else {
-                Box(Modifier.fillMaxSize()) { content() }
-            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (on) Modifier.liquefiable(liquidState) else Modifier)
+            ) { content() }
             // 玻璃面板：不录进背景层，避免自我引用
             Box(Modifier.fillMaxSize()) { overlay() }
         }
@@ -229,14 +228,14 @@ data class GlassStyle(
                     cornerRadius = radius, rimOpacity = 0f,
                 )
                 q == 1 -> GlassStyle(
-                    blurSigma = 6f, saturation = 1.5f, tintAlpha = 0.75f,
+                    blurSigma = 8f, saturation = 1.35f, tintAlpha = 0.40f,
                     cornerRadius = radius, shadow = shellShadow,
                     refractionHeight = if (refraction) 24f else 0f,
                     refractionAmount = if (refraction) 24f else 0f,
                     rimOpacity = if (refraction) 0.75f else 0f,
                 )
                 else -> GlassStyle(
-                    blurSigma = 3f, saturation = 1.5f, tintAlpha = 0.30f,
+                    blurSigma = 4f, saturation = 1.35f, tintAlpha = 0.18f,
                     cornerRadius = radius, shadow = shellShadow,
                     refractionHeight = if (refraction) 24f else 0f,
                     refractionAmount = if (refraction) 24f else 0f,
@@ -279,7 +278,7 @@ data class GlassStyle(
         /** PiliGlass 弹层/菜单（UiGlass.menu）：alpha 0.54 / 折射可开。 */
         fun sheet(radius: Dp = 24.dp): GlassStyle {
             val base = panel(radius)
-            if (LiquidGlass.quality >= 2) return base.copy(tintAlpha = 0.54f)
+            if (LiquidGlass.quality >= 2) return base.copy(tintAlpha = 0.24f)
             return base
         }
 
@@ -292,13 +291,13 @@ data class GlassStyle(
                     cornerRadius = radius, rimOpacity = 0f,
                 )
                 q == 1 -> GlassStyle(
-                    blurSigma = 6f, saturation = 1.5f, tintAlpha = 0.75f,
+                    blurSigma = 8f, saturation = 1.35f, tintAlpha = 0.40f,
                     cornerRadius = radius, shadow = shellShadow,
                     refractionHeight = 12f, refractionAmount = 14f,
                     rimOpacity = 0.525f,
                 )
                 else -> GlassStyle(
-                    blurSigma = 3f, saturation = 1.5f, tintAlpha = 0.66f,
+                    blurSigma = 4f, saturation = 1.35f, tintAlpha = 0.22f,
                     cornerRadius = radius, shadow = shellShadow,
                     refractionHeight = 12f, refractionAmount = 14f,
                     rimOpacity = 0.525f,
@@ -495,80 +494,54 @@ fun LiquidGlassPanel(
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val state = LocalLiquidGlass.current
-    val on = LiquidGlass.enabled && state?.active == true && sampling
-    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var fallbackOrigin by remember { mutableStateOf(Offset.Zero) }
+    val liquidState = LocalLiquidState.current
+    val active = LiquidGlass.enabled && state?.active == true
+    val useLiquid = active && sampling && liquidState != null
     val density = LocalDensity.current
-    val renderer = remember(style) { GlassRenderer(style) }
-    val radiusPx = with(density) { style.cornerRadius.toPx().coerceAtMost(3000f) }
     val colorScheme = MaterialTheme.colorScheme
     val dark = BiliTheme.dark
     val tintBase = style.tint ?: colorScheme.surfaceContainerLow
-    val tint = tintBase.copy(alpha = (style.tintAlpha * alpha).coerceIn(0f, 1f))
-    val fallbackColor = tintBase.copy(alpha = (0.55f * alpha).coerceIn(0.12f, 0.8f))
+    val targetShape = shape
+    val tintAlpha = (style.tintAlpha * alpha).coerceIn(0f, 1f)
+    val glassTint = tintBase.copy(alpha = tintAlpha)
+    val fallbackColor = tintBase.copy(alpha = ((if (sampling) 0.24f else 0.48f) * alpha).coerceIn(0.08f, 0.8f))
 
-    Box(
-        modifier.onGloballyPositioned {
-            coords = it
-            fallbackOrigin = it.positionInWindow()
-        }
-    ) {
+    Box(modifier) {
         // 1) 形状外阴影（GlassShadowPainter：evenOdd 挖空形状内部，绝不给玻璃内部压黑）
         val shadow = style.shadow
         if (!dark && shadow != null && shadow.color.alpha > 0f) {
             Box(Modifier.matchParentSize().drawBehind { drawGlassOuterShadow(shadow, shape) })
         }
 
-        // 2) 背景采样 + 模糊 + AGSL 透镜
-        if (on && state != null) {
-            Canvas(
+        // 2) 背景采样 + 模糊 + 折射（liquid 库：API31+ 模糊，API33+ 折射/色散）
+        if (useLiquid) {
+            Box(
                 Modifier
                     .matchParentSize()
-                    .graphicsLayer {
-                        clip = true
-                        this.shape = shape
-                        compositingStrategy = CompositingStrategy.Offscreen
-                        val w = size.width.roundToInt()
-                        val h = size.height.roundToInt()
-                        // 只有有效尺寸与有效背景时才挂 RenderEffect——
-                        // 绝不对空图层套着色器（旧版黑块根因）
-                        renderEffect = if (w > 0 && h > 0 && state.sourceSize.width > 0) {
-                            renderer.build(w, h, density.density, radiusPx)?.asComposeRenderEffect()
-                        } else null
+                    .liquid(liquidState!!) {
+                        frost = style.blurSigma.dp
+                        this.shape = targetShape
+                        // PiliGlass 的折射量(dp) → liquid 的 0..1 强度
+                        refraction = (style.refractionAmount / 40f).coerceIn(0f, 0.65f)
+                        curve = if (style.depthEffect) 0.95f else 0.72f
+                        edge = if (style.refractionHeight > 0f && style.rimOpacity > 0f) 0.14f else 0f
+                        tint = glassTint
+                        saturation = style.saturation
+                        dispersion = style.chromaticAberration.coerceIn(0f, 0.5f)
+                        contrast = 1f
                     }
-            ) {
-                val frame = state.frame
-                if (frame >= 0) {
-                    // 先铺一层不透明的主题底色：即使宿主层还没录好或采样越界，
-                    // 输出也是干净底色而不是黑色。
-                    drawRect(C.bg)
-                    val layer = state.layer
-                    if (layer != null && state.sourceSize.width > 0) {
-                        val origin = runCatching { coords?.positionInWindow() }.getOrNull() ?: fallbackOrigin
-                        withTransform({
-                            translate(state.sourceOffset.x - origin.x, state.sourceOffset.y - origin.y)
-                        }) { drawLayer(layer) }
-                    }
-                }
-            }
+            )
         } else {
-            // 无宿主（独立弹窗/低版本）：PiliGlass 兼容兜底，保留透明观感而非实心
+            // 无采样源（独立 Dialog / 关闭真玻璃 / 内容内的轻量玻璃）：半透明兜底，不遮死下层
             Box(
-                Modifier.matchParentSize().clip(shape).drawBehind {
-                    drawRect(fallbackColor)
-                }
+                Modifier.matchParentSize().clip(shape).background(fallbackColor)
             )
         }
 
-        // 3) tint（PiliGlass 在着色之后、内容之前画 color）
-        if (tint.alpha > 0.001f) {
-            Box(Modifier.matchParentSize().clip(shape).background(tint))
-        }
-
-        // 4) 内容
+        // 3) 内容
         content()
 
-        // 5) 高光描边 + 暗色细边（GlassRimPainter）
+        // 4) 高光描边 + 暗色细边（GlassRimPainter）
         Box(
             Modifier.matchParentSize().drawWithContent {
                 drawContent()

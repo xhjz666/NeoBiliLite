@@ -9,8 +9,8 @@ android {
     compileSdk = 36
     buildToolsVersion = "36.0.0"
     defaultConfig { applicationId = "com.bililite.ai"; minSdk = 24; targetSdk = 35
-        versionCode = 42; versionName = "3.5.3" }
-    // v3.5.3: 统一使用项目自带的发布签名（keystore/bililite-ai.p12），
+        versionCode = 43; versionName = "3.5.4" }
+    // v3.5.4: 统一使用项目自带的发布签名（keystore/bililite-ai.p12），
     // 不再回退 debug 签名；所有 Release APK 签名一致，可直接覆盖升级。
     signingConfigs {
         create("release") {
