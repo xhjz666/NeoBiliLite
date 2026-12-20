@@ -56,12 +56,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/Payload"
           cp -R "$APP" "$RUNNER_TEMP/Payload/"
           cd "$RUNNER_TEMP"
-          zip -qr "$GITHUB_WORKSPACE/NeoBiliLite-3.5.1-unsigned.ipa" Payload
-          ls -lh "$GITHUB_WORKSPACE/NeoBiliLite-3.5.1-unsigned.ipa"
+          zip -qr "$GITHUB_WORKSPACE/NeoBiliLite-3.5.2-unsigned.ipa" Payload
+          ls -lh "$GITHUB_WORKSPACE/NeoBiliLite-3.5.2-unsigned.ipa"
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NeoBiliLite-3.5.1-unsigned-ipa
-          path: NeoBiliLite-3.5.1-unsigned.ipa
+          name: NeoBiliLite-3.5.2-unsigned-ipa
+          path: NeoBiliLite-3.5.2-unsigned.ipa
           if-no-files-found: error
