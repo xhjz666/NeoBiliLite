@@ -77,7 +77,13 @@ struct RootView: View {
                         playback = PlaybackRequest(video: video, startSec: sec)
                     })
                 default:
-                    ProfileView(onOpenScreenshots: { tab = 1 })
+                    ProfileView(
+                        onOpenScreenshots: { tab = 1 },
+                        onOpenLearn: { tab = 4 },
+                        onPlayAt: { video, sec in
+                            playback = PlaybackRequest(video: video, startSec: sec)
+                        }
+                    )
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -297,8 +297,93 @@ struct LearnNote: Codable, Identifiable {
     var title: String
     var sourceTitle: String
     var bvid: String
+    var cid: Int64 = 0
+    var subject: String = "general"
+    var status: String = "unread"
     var createdAt: Date = Date()
+    var updatedAt: Date = Date()
     var markdown: String
     var keyPoints: [String] = []
     var quiz: [QuizQuestion] = []
+
+    init(
+        id: String = UUID().uuidString,
+        title: String,
+        sourceTitle: String,
+        bvid: String,
+        cid: Int64 = 0,
+        subject: String = "general",
+        status: String = "unread",
+        createdAt: Date = Date(),
+        updatedAt: Date = Date(),
+        markdown: String,
+        keyPoints: [String] = [],
+        quiz: [QuizQuestion] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.sourceTitle = sourceTitle
+        self.bvid = bvid
+        self.cid = cid
+        self.subject = subject
+        self.status = status
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.markdown = markdown
+        self.keyPoints = keyPoints
+        self.quiz = quiz
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, sourceTitle, bvid, cid, subject, status
+        case createdAt, updatedAt, markdown, keyPoints, quiz
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "学习笔记"
+        sourceTitle = try c.decodeIfPresent(String.self, forKey: .sourceTitle) ?? ""
+        bvid = try c.decodeIfPresent(String.self, forKey: .bvid) ?? ""
+        cid = try c.decodeIfPresent(Int64.self, forKey: .cid) ?? 0
+        subject = try c.decodeIfPresent(String.self, forKey: .subject) ?? "general"
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "unread"
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
+        markdown = try c.decodeIfPresent(String.self, forKey: .markdown) ?? ""
+        keyPoints = try c.decodeIfPresent([String].self, forKey: .keyPoints) ?? []
+        quiz = try c.decodeIfPresent([QuizQuestion].self, forKey: .quiz) ?? []
+    }
+}
+
+enum LearnSubjects {
+    static func label(_ subject: String) -> String {
+        switch subject {
+        case "english": return "英语"
+        case "math": return "数学"
+        default: return "综合"
+        }
+    }
+
+    static func statusLabel(_ status: String) -> String {
+        switch status {
+        case "done": return "已学完"
+        case "learning": return "学习中"
+        default: return "未学"
+        }
+    }
+
+    static func nextStatus(_ status: String) -> String {
+        switch status {
+        case "unread": return "learning"
+        case "learning": return "done"
+        default: return "unread"
+        }
+    }
+
+    static func detect(_ title: String) -> String {
+        let lower = title.lowercased()
+        let keys = ["英语", "english", "单词", "词汇", "语法", "口语", "听力", "四六级", "雅思", "托福"]
+        return keys.contains(where: { lower.contains($0) }) ? "english" : "general"
+    }
 }

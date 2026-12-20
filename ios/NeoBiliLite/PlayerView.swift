@@ -480,6 +480,51 @@ struct PlayerView: View {
 
             controlsOverlay
 
+            // AI 岛：与 Android 版一致的玻璃胶囊入口（一键总结当前视频）
+            VStack {
+                Spacer()
+                HStack {
+                    Spacer()
+                    Button {
+                        aiSheet = AISheetMode(autoSummary: true)
+                    } label: {
+                        HStack(spacing: 9) {
+                            ZStack {
+                                Circle().fill(
+                                    LinearGradient(
+                                        colors: [C.brand, C.brand2],
+                                        startPoint: .topLeading, endPoint: .bottomTrailing
+                                    )
+                                )
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                            .frame(width: 34, height: 34)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("一键总结当前视频")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(C.t1)
+                                Text("AI 提炼章节与笔记")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(C.t2)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(
+                            Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.8)
+                        )
+                        .shadow(color: Color.black.opacity(0.25), radius: 10, y: 4)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 132)
+                }
+            }
+            .opacity(showControls ? 1 : 0)
+
             if let t = toast {
                 VStack {
                     ToastView(text: t).padding(.top, 64)

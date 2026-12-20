@@ -2,12 +2,15 @@ import SwiftUI
 
 struct ProfileView: View {
     let onOpenScreenshots: () -> Void
+    let onOpenLearn: () -> Void
+    let onPlayAt: (Video, Double) -> Void
 
     @EnvironmentObject private var app: AppModel
     @Environment(\.palette) private var C
 
     @State private var showPinSetup = false
     @State private var showWatchHistory = false
+    @State private var showAiNotes = false
     @State private var updateMessage = ""
     @State private var showUpdateAlert = false
     @State private var showLogoutConfirm = false
@@ -46,6 +49,15 @@ struct ProfileView: View {
         .sheet(isPresented: $showWatchHistory) {
             WatchHistorySheet()
                 .environmentObject(app)
+        }
+        .sheet(isPresented: $showAiNotes) {
+            AINotesLibraryView(onPlayAt: { v, sec in
+                showAiNotes = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    onPlayAt(v, sec)
+                }
+            })
+            .environmentObject(app)
         }
         .alert("检查更新", isPresented: $showUpdateAlert) {
             Button("好的") {}
@@ -241,13 +253,13 @@ struct ProfileView: View {
                     onOpenScreenshots()
                 }
                 entryRow(icon: "book.closed", title: "BiliLearn 学习笔记", value: "\(noteCount) 篇") {
-                    app.showToast("在底部「学习」分栏查看")
+                    onOpenLearn()
                 }
                 entryRow(icon: "clock.arrow.circlepath", title: "观看历史", value: "\(WatchStore.load().count) 条") {
                     showWatchHistory = true
                 }
-                entryRow(icon: "bubble.left.and.bubble.right", title: "AI 对话记录", value: "\(chatCount) 条") {
-                    app.showToast("对话记录随视频自动保存在 AI 助手内")
+                entryRow(icon: "bubble.left.and.bubble.right", title: "AI 笔记库", value: "\(chatCount) 条") {
+                    showAiNotes = true
                 }
             }
         }

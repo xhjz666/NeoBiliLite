@@ -24,148 +24,251 @@ enum LearnPrompts {
     }
 }
 
+// MARK: - BiliLearn 主页面（对齐 Android 版：搜索 / 继续学习 / 我的笔记 / 全部笔记）
+
 struct LearnView: View {
     let onPlayAt: (Video, Double) -> Void
 
     @EnvironmentObject private var app: AppModel
     @Environment(\.palette) private var C
 
+    @State private var query = ""
+    @State private var searching = false
+    @State private var hits: [Video] = []
     @State private var notes: [LearnNote] = []
-    @State private var input = ""
+    @State private var history: [(bvid: String, record: WatchRecord)] = []
     @State private var generating = false
     @State private var stage = ""
+    @State private var progress: Double = 0
+    @State private var genTitle = ""
     @State private var errorText = ""
     @State private var openedNote: LearnNote?
+    @State private var showLibrary = false
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("BiliLearn")
-                        .font(.system(size: 24, weight: .bold))
+            LazyVStack(alignment: .leading, spacing: 12) {
+                header
+                pickerCard
+                if generating { generatingCard }
+                if !errorText.isEmpty {
+                    Text(errorText)
+                        .font(.system(size: 12))
+                        .foregroundStyle(C.brand)
+                        .padding(.horizontal, 2)
+                }
+                if !hits.isEmpty {
+                    sectionTitle("搜索结果", trailing: "\(hits.count) 门")
+                    ForEach(hits) { hit in
+                        rowCard(title: hit.title, meta: hitMeta(hit)) {
+                            searchFocused = false
+                            Task { await startGenerate(bvid: hit.bvid, title: hit.title, cid: hit.cid) }
+                        }
+                    }
+                }
+                if !history.isEmpty {
+                    sectionTitle("继续学习", trailing: "最近 \(history.count) 条")
+                    ForEach(Array(history.enumerated()), id: \.element.bvid) { _, item in
+                        let rec = item.record
+                        let pct = rec.duration > 0 ? Int(min(100, max(0, rec.secs / rec.duration * 100))) : 0
+                        rowCard(
+                            title: rec.title.isEmpty ? item.bvid : rec.title,
+                            meta: pct > 0 ? "\(item.bvid) · 看到 \(pct)%" : item.bvid
+                        ) {
+                            searchFocused = false
+                            Task { await startGenerate(bvid: item.bvid, title: rec.title, cid: rec.cid) }
+                        }
+                    }
+                }
+                HStack(alignment: .center, spacing: 8) {
+                    Text("我的学习笔记")
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(C.t1)
-                    Text("输入视频 BV 号 / 链接 / 关键词，AI 自动整理教材精编笔记与自测题")
+                    Text("\(notes.count) 份")
                         .font(.system(size: 11))
-                        .foregroundStyle(C.t2)
-                }
-                .padding(.top, 6)
-
-                GlassCard(padding: 14) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "graduationcap.fill")
-                                .foregroundStyle(C.brand)
-                            TextField("BV 号 / 视频链接 / 关键词", text: $input)
-                                .font(.system(size: 14))
-                                .foregroundStyle(C.t1)
-                                .autocapitalization(.none)
-                                .disableAutocorrection(true)
-                                .submitLabel(.go)
-                                .onSubmit {
-                                    Task { await generate() }
-                                }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(C.soft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                        BrandButton(title: generating ? "正在整理…" : "生成学习笔记", icon: "sparkles") {
-                            Task { await generate() }
-                        }
-                        .disabled(generating)
-                        .opacity(generating ? 0.6 : 1)
-
-                        if generating && !stage.isEmpty {
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
-                                Text(stage)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(C.t2)
-                            }
-                        }
-                        if !errorText.isEmpty {
-                            Text(errorText)
-                                .font(.system(size: 12))
-                                .foregroundStyle(C.brand)
-                        }
-                    }
-                }
-
-                if notes.isEmpty && !generating {
-                    VStack(spacing: 8) {
-                        Image(systemName: "book.closed")
-                            .font(.system(size: 34))
-                            .foregroundStyle(C.t3.opacity(0.35))
-                        Text("还没有学习笔记")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(C.t2)
-                        Text("在上方输入视频，生成第一份笔记")
-                            .font(.system(size: 11))
-                            .foregroundStyle(C.t3)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 40)
-                }
-
-                ForEach(notes) { note in
-                    noteCard(note)
-                }
-
-                Color.clear.frame(height: 96)
-            }
-            .padding(.horizontal, 14)
-        }
-        .task {
-            notes = NoteStore.load()
-        }
-        .fullScreenCover(item: $openedNote, onDismiss: {
-            notes = NoteStore.load()
-        }) { note in
-            LearnNoteDetailView(note: note, onPlayAt: onPlayAt)
-                .environmentObject(app)
-        }
-    }
-
-    private func noteCard(_ note: LearnNote) -> some View {
-        Button {
-            openedNote = note
-        } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top) {
-                    Text(note.title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(C.t1)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: 6)
+                        .foregroundStyle(C.t3)
+                    Spacer()
                     Button {
-                        NoteStore.delete(id: note.id)
-                        notes = NoteStore.load()
+                        showLibrary = true
                     } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12))
-                            .foregroundStyle(C.t3)
-                            .padding(4)
+                        Text("全部")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(C.brand)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(C.brandSoft, in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
-                if !note.keyPoints.isEmpty {
-                    Text(note.keyPoints.prefix(2).joined(separator: " · "))
+                .padding(.top, 6)
+
+                if notes.isEmpty {
+                    Text("还没有笔记。选一门课，生成后章节、自测都会出现在这里。")
                         .font(.system(size: 12))
                         .foregroundStyle(C.t2)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
-                HStack(spacing: 8) {
-                    Label(note.bvid, systemImage: "play.rectangle")
-                    if !note.quiz.isEmpty {
-                        Label("\(note.quiz.count) 道自测", systemImage: "checkmark.circle")
+                        .padding(.vertical, 6)
+                } else {
+                    ForEach(notes) { n in
+                        rowCard(title: n.title, meta: noteMeta(n)) {
+                            openedNote = n
+                        }
                     }
-                    Spacer()
-                    Text(note.createdAt.formatted(date: .numeric, time: .shortened))
                 }
-                .font(.system(size: 11))
-                .foregroundStyle(C.t3)
+                howToCard
+                Color.clear.frame(height: 104)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 6)
+        }
+        .background(C.bg.ignoresSafeArea())
+        .task {
+            reload()
+            if SessionStore.shared.isLoggedIn { await app.bili.ensureBuvid() }
+        }
+        .fullScreenCover(item: $openedNote, onDismiss: { reload() }) { note in
+            LearnNoteDetailView(note: note, onPlayAt: onPlayAt)
+                .environmentObject(app)
+        }
+        .fullScreenCover(isPresented: $showLibrary) {
+            LearnLibraryView(
+                onClose: { showLibrary = false },
+                onOpen: { n in
+                    showLibrary = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        openedNote = n
+                    }
+                }
+            )
+            .environmentObject(app)
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("BiliLearn")
+                .font(.system(size: 26, weight: .bold))
+                .foregroundStyle(C.t1)
+            Text("把 B 站学习视频转成结构化笔记、自测题与复习资料")
+                .font(.system(size: 12))
+                .foregroundStyle(C.t2)
+        }
+        .padding(.top, 4)
+    }
+
+    private var pickerCard: some View {
+        GlassCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("选择要学的网课")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(C.t1)
+                Text("粘贴 B 站链接 / BV 号，或输入课程名搜索；也可以用下面的历史记录。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(C.t2)
+                HStack(spacing: 8) {
+                    TextField("BV1xx411c7mD / 课程名 / 链接", text: $query)
+                        .font(.system(size: 13))
+                        .foregroundStyle(C.t1)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                        .submitLabel(.search)
+                        .focused($searchFocused)
+                        .onSubmit { submit() }
+                    Button {
+                        submit()
+                    } label: {
+                        if searching {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(C.brand)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(searching || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(C.soft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                if SessionStore.shared.guest && !SessionStore.shared.isLoggedIn {
+                    Text("游客模式不能调用 AI，选课与笔记仍可查看")
+                        .font(.system(size: 11))
+                        .foregroundStyle(C.t3)
+                }
+            }
+        }
+    }
+
+    private var generatingCard: some View {
+        GlassCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(genTitle.isEmpty ? "正在生成学习笔记…" : genTitle)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(C.t1)
+                            .lineLimit(1)
+                        Text("\(stage.isEmpty ? "正在生成学习笔记…" : stage) · \(Int(progress * 100))%")
+                            .font(.system(size: 11))
+                            .foregroundStyle(C.t2)
+                            .lineLimit(1)
+                    }
+                }
+                ProgressView(value: min(max(progress, 0), 1))
+                    .tint(C.brand)
+            }
+        }
+    }
+
+    private var howToCard: some View {
+        GlassCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(systemName: "book.closed.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(C.brand)
+                    Text("BiliLearn 怎么用")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(C.t1)
+                }
+                Text("输入一门课（历史记录 / 搜索 / BV 号或链接都行），程序自动提取字幕、调用模型生成教材精编笔记。知识点配合时间戳，点击可跳到视频对应片段；配套阶梯自测与学习状态。所有数据只保存在本机，API Key 不上传。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(C.t2)
+                    .lineSpacing(4)
+            }
+        }
+    }
+
+    private func sectionTitle(_ title: String, trailing: String) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(C.t1)
+            if !trailing.isEmpty {
+                Text(trailing)
+                    .font(.system(size: 11))
+                    .foregroundStyle(C.t3)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func rowCard(title: String, meta: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(C.t1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(.system(size: 11))
+                        .foregroundStyle(C.t2)
+                        .lineLimit(1)
+                }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -175,38 +278,69 @@ struct LearnView: View {
         .buttonStyle(.plain)
     }
 
-    private func generate() async {
-        guard !generating else { return }
+    private func hitMeta(_ v: Video) -> String {
+        var parts: [String] = []
+        if !v.upName.isEmpty { parts.append(v.upName) }
+        if v.durationSec > 0 { parts.append(formatDuration(v.durationSec)) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func noteMeta(_ n: LearnNote) -> String {
+        var parts: [String] = [LearnSubjects.label(n.subject)]
+        let chapters = n.markdown.components(separatedBy: "\n").filter { $0.hasPrefix("## ") }.count
+        if chapters > 0 { parts.append("\(chapters) 章") }
+        if !n.quiz.isEmpty { parts.append("\(n.quiz.count) 题") }
+        parts.append(LearnSubjects.statusLabel(n.status))
+        return parts.joined(separator: " · ")
+    }
+
+    private func reload() {
+        notes = NoteStore.load().sorted { $0.updatedAt > $1.updatedAt }
+        history = WatchStore.recent(limit: 8)
+    }
+
+    private func submit() {
+        let raw = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.isEmpty { return }
+        searchFocused = false
+        let bv = extractBvid(raw)
+        if !bv.isEmpty {
+            Task { await startGenerate(bvid: bv, title: "", cid: 0) }
+            return
+        }
+        searching = true
         errorText = ""
-        let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.isEmpty {
-            errorText = "请输入 BV 号、视频链接或关键词"
-            return
+        hits = []
+        Task {
+            do {
+                let res = try await app.bili.searchVideo(keyword: raw)
+                hits = Array(res.prefix(20))
+                if hits.isEmpty { errorText = "没有搜到课程，换个关键词或直接粘贴 BV 号" }
+            } catch {
+                errorText = error.localizedDescription
+            }
+            searching = false
         }
-        if SessionStore.shared.guest && !SessionStore.shared.isLoggedIn {
-            errorText = "AI 功能需要登录 B 站账号"
-            return
-        }
+    }
+
+    private func startGenerate(bvid: String, title: String, cid: Int64) async {
+        if generating { return }
+        errorText = ""
         generating = true
-        stage = "正在解析视频…"
+        genTitle = title.isEmpty ? bvid : title
+        progress = 0.04
+        stage = "正在读取视频信息…"
         do {
-            var bvid = extractBvid(raw)
-            if bvid.isEmpty {
-                stage = "正在搜索相关视频…"
-                let results = try await app.bili.searchVideo(keyword: raw)
-                if let first = results.first {
-                    bvid = first.bvid
-                }
+            if SessionStore.shared.guest && !SessionStore.shared.isLoggedIn {
+                throw AppError("游客模式不能调用 AI，请先登录 B 站账号")
             }
-            if bvid.isEmpty {
-                throw AppError("没有找到对应的视频，请检查 BV 号或关键词")
-            }
-            stage = "正在获取视频信息…"
             let res = try await app.bili.videoView(bvid: bvid)
             let video = res.video
-            let cid = res.pages.first?.cid ?? video.cid
+            let pageCid = cid > 0 ? cid : (res.pages.first?.cid ?? video.cid)
+            genTitle = video.title
+            progress = 0.12
             stage = "正在获取视频讲稿…"
-            let transcript = await app.bili.transcript(bvid: bvid, cid: cid)
+            let transcript = await app.bili.transcript(bvid: bvid, cid: pageCid)
             let material: String
             if transcript.isEmpty {
                 material = "视频标题：\(video.title)\n视频简介：\(video.desc)\n（该视频没有字幕，请仅依据标题与简介整理要点，不要编造细节。）"
@@ -216,25 +350,33 @@ struct LearnView: View {
             if SessionStore.shared.backendToken.isEmpty {
                 _ = await app.backend.ensureRegistered()
             }
+            progress = 0.22
             stage = "AI 正在整理教材精编笔记…"
             let notePayload: [JSON] = [
                 ["role": "system", "content": LearnPrompts.system],
                 ["role": "user", "content": LearnPrompts.notePrompt(title: video.title, transcript: material)]
             ]
+            var thinkLen = 0
+            var outLen = 0
             let reply = try await app.backend.aiChatStream(
                 feature: "summary",
                 messages: notePayload,
                 modelId: nil,
-                cacheKey: "learn-\(bvid)",
+                cacheKey: "learn-\(bvid)-\(pageCid)",
                 onThinking: { delta in
-                    stage = "AI 正在思考 · \(delta.count) 字"
+                    thinkLen += delta.count
+                    stage = "AI 正在思考 · \(thinkLen) 字"
+                    progress = min(0.62, 0.22 + Double(thinkLen) / 30000.0 * 0.4)
                 },
-                onDelta: { _ in }
+                onDelta: { delta in
+                    outLen += delta.count
+                    stage = "AI 正在输出笔记…"
+                    progress = min(0.84, 0.44 + Double(outLen) / 12000.0 * 0.4)
+                }
             )
             let markdown = reply.trimmingCharacters(in: .whitespacesAndNewlines)
-            if markdown.isEmpty {
-                throw AppError("AI 没有生成笔记，请重试")
-            }
+            if markdown.isEmpty { throw AppError("AI 没有生成笔记，请重试") }
+            progress = 0.88
             stage = "正在生成自测题…"
             let quizPayload: [JSON] = [
                 ["role": "system", "content": LearnPrompts.system],
@@ -249,100 +391,189 @@ struct LearnView: View {
                 onThinking: { _ in },
                 onDelta: { _ in }
             ) {
-                questions = parseQuiz(quizReply)
+                questions = parseQuizJSON(quizReply)
             }
-            let title = extractTitle(markdown, fallback: video.title)
+            let noteTitle = extractTitle(markdown, fallback: video.title)
+            let now = Date()
             let note = LearnNote(
-                title: title,
+                title: noteTitle,
                 sourceTitle: video.title,
                 bvid: bvid,
+                cid: pageCid,
+                subject: LearnSubjects.detect(video.title + " " + noteTitle),
+                status: "unread",
+                createdAt: now,
+                updatedAt: now,
                 markdown: markdown,
                 keyPoints: extractKeyPoints(markdown),
                 quiz: questions
             )
             NoteStore.add(note)
-            notes = NoteStore.load()
-            input = ""
+            reload()
+            query = ""
+            hits = []
             generating = false
             stage = ""
+            progress = 0
             openedNote = note
             await app.refreshCredits()
         } catch {
             errorText = error.localizedDescription
             generating = false
             stage = ""
-        }
-    }
-
-    private func extractTitle(_ markdown: String, fallback: String) -> String {
-        for line in markdown.split(separator: "\n") {
-            let s = line.trimmingCharacters(in: .whitespaces)
-            if s.hasPrefix("# ") {
-                let t = String(s.dropFirst(2)).trimmingCharacters(in: .whitespaces)
-                if !t.isEmpty { return t }
-            }
-        }
-        return fallback
-    }
-
-    private func extractKeyPoints(_ markdown: String) -> [String] {
-        var points: [String] = []
-        var inSection = false
-        for line in markdown.split(separator: "\n") {
-            let s = line.trimmingCharacters(in: .whitespaces)
-            if s.hasPrefix("## ") {
-                inSection = s.contains("重点")
-                continue
-            }
-            if inSection {
-                if s.hasPrefix("- ") || s.hasPrefix("* ") {
-                    points.append(String(s.dropFirst(2)))
-                } else if let dot = s.range(of: ". ") , s.first?.isNumber == true {
-                    points.append(String(s[dot.upperBound...]))
-                }
-            }
-        }
-        return points
-    }
-
-    private func parseQuiz(_ reply: String) -> [QuizQuestion] {
-        var s = reply.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let start = s.firstIndex(of: "{"), let end = s.lastIndex(of: "}") {
-            s = String(s[start...end])
-        }
-        guard let data = s.data(using: .utf8),
-              let obj = (try? JSONSerialization.jsonObject(with: data)) as? JSON else { return [] }
-        return obj.jarr("questions").compactMap { q in
-            let stem = q.jstr("stem")
-            if stem.isEmpty { return nil }
-            var options: [String] = []
-            for o in q.jarrAny("options") {
-                if let str = o as? String { options.append(str) }
-            }
-            return QuizQuestion(
-                difficulty: q.jstr("difficulty").isEmpty ? "basic" : q.jstr("difficulty"),
-                type: q.jstr("type").isEmpty ? "single" : q.jstr("type"),
-                stem: stem,
-                options: options,
-                answer: q.jstr("answer"),
-                explanation: q.jstr("explanation"),
-                knowledgePoint: q.jstr("knowledge_point")
-            )
+            progress = 0
         }
     }
 }
 
+// MARK: - 笔记库（搜索 + 状态筛选）
+
+struct LearnLibraryView: View {
+    let onClose: () -> Void
+    let onOpen: (LearnNote) -> Void
+
+    @Environment(\.palette) private var C
+    @State private var notes: [LearnNote] = []
+    @State private var query = ""
+    @State private var statusFilter = "all"
+
+    private let filters: [(String, String)] = [
+        ("all", "全部"), ("unread", "未学"), ("learning", "学习中"), ("done", "已学完")
+    ]
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                C.bg.ignoresSafeArea()
+                VStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 13))
+                            .foregroundStyle(C.t3)
+                        TextField("搜索笔记标题 / BV 号", text: $query)
+                            .font(.system(size: 13))
+                            .foregroundStyle(C.t1)
+                            .autocapitalization(.none)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(C.soft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 14)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(filters, id: \.0) { key, label in
+                                Button {
+                                    statusFilter = key
+                                } label: {
+                                    Text(label)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(statusFilter == key ? C.onBrand : C.t2)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(statusFilter == key ? C.brand : C.soft, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 14)
+                    }
+
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            if filtered.isEmpty {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "book.closed")
+                                        .font(.system(size: 34))
+                                        .foregroundStyle(C.t3.opacity(0.35))
+                                    Text(query.isEmpty && statusFilter == "all" ? "还没有学习笔记" : "没有匹配的笔记")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(C.t2)
+                                }
+                                .padding(.top, 60)
+                            }
+                            ForEach(filtered) { n in
+                                Button {
+                                    onOpen(n)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(n.title)
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(C.t1)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                        if !n.sourceTitle.isEmpty && n.sourceTitle != n.title {
+                                            Text(n.sourceTitle)
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(C.t2)
+                                                .lineLimit(1)
+                                        }
+                                        HStack(spacing: 6) {
+                                            Text(LearnSubjects.label(n.subject))
+                                            if !n.quiz.isEmpty { Text("· \(n.quiz.count) 题") }
+                                            Text("· \(LearnSubjects.statusLabel(n.status))")
+                                            Spacer()
+                                            Text(n.createdAt.formatted(date: .numeric, time: .omitted))
+                                        }
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(C.t3)
+                                    }
+                                    .padding(14)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(C.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(C.line.opacity(0.6), lineWidth: 0.8))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 30)
+                    }
+                }
+            }
+            .navigationTitle("学习笔记库")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("关闭") { onClose() }
+                        .foregroundStyle(C.brand)
+                }
+            }
+        }
+        .task { notes = NoteStore.load().sorted { $0.updatedAt > $1.updatedAt } }
+    }
+
+    private var filtered: [LearnNote] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return notes.filter { n in
+            if statusFilter != "all" && n.status != statusFilter { return false }
+            if q.isEmpty { return true }
+            return n.title.lowercased().contains(q) || n.bvid.lowercased().contains(q) || n.sourceTitle.lowercased().contains(q)
+        }
+    }
+}
+
+// MARK: - 笔记详情（笔记 / 自测 / 学习状态 / 回原视频）
+
 struct LearnNoteDetailView: View {
-    let note: LearnNote
     let onPlayAt: (Video, Double) -> Void
 
     @EnvironmentObject private var app: AppModel
     @Environment(\.palette) private var C
     @Environment(\.dismiss) private var dismiss
 
+    @State private var note: LearnNote
     @State private var showQuiz = false
     @State private var answers: [String: String] = [:]
     @State private var results: [String: Bool] = [:]
+    @State private var genQuiz = false
+    @State private var quizError = ""
+
+    init(note: LearnNote, onPlayAt: @escaping (Video, Double) -> Void) {
+        self.onPlayAt = onPlayAt
+        _note = State(initialValue: note)
+    }
 
     var body: some View {
         NavigationStack {
@@ -350,18 +581,13 @@ struct LearnNoteDetailView: View {
                 C.bg.ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        metaCard
                         HStack(spacing: 10) {
                             GhostButton(title: "播放原视频", icon: "play.fill") {
-                                let video = Video(id: 0, bvid: note.bvid, title: note.sourceTitle)
-                                dismiss()
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                                    onPlayAt(video, 0)
-                                }
+                                playOriginal(sec: 0)
                             }
                             GhostButton(title: showQuiz ? "查看笔记" : "开始自测", icon: showQuiz ? "doc.text" : "checkmark.circle") {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    showQuiz.toggle()
-                                }
+                                withAnimation(.easeInOut(duration: 0.2)) { showQuiz.toggle() }
                             }
                         }
                         if showQuiz {
@@ -388,18 +614,105 @@ struct LearnNoteDetailView: View {
         }
     }
 
+    private var metaCard: some View {
+        HStack(spacing: 10) {
+            Button {
+                note.status = LearnSubjects.nextStatus(note.status)
+                note.updatedAt = Date()
+                NoteStore.update(note)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: note.status == "done" ? "checkmark.seal.fill" : (note.status == "learning" ? "book.fill" : "circle"))
+                        .font(.system(size: 12))
+                    Text(LearnSubjects.statusLabel(note.status))
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(note.status == "unread" ? C.t2 : C.onBrand)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(note.status == "unread" ? C.soft : C.brand, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            Text(LearnSubjects.label(note.subject))
+                .font(.system(size: 11))
+                .foregroundStyle(C.t2)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(C.soft, in: Capsule())
+            Spacer()
+            Text(note.bvid)
+                .font(.system(size: 11))
+                .foregroundStyle(C.t3)
+        }
+    }
+
+    private func playOriginal(sec: Double) {
+        let video = Video(
+            id: 0, bvid: note.bvid, cid: note.cid,
+            title: note.sourceTitle.isEmpty ? note.title : note.sourceTitle
+        )
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            onPlayAt(video, sec)
+        }
+    }
+
     private var quizSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             if note.quiz.isEmpty {
-                Text("这份笔记没有生成自测题，可以重新生成笔记。")
-                    .font(.system(size: 13))
-                    .foregroundStyle(C.t2)
-                    .padding(.top, 20)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("这份笔记还没有自测题。")
+                        .font(.system(size: 13))
+                        .foregroundStyle(C.t2)
+                    BrandButton(title: genQuiz ? "正在出题…" : "生成自测题", icon: "sparkles") {
+                        Task { await generateQuiz() }
+                    }
+                    .disabled(genQuiz)
+                    .opacity(genQuiz ? 0.6 : 1)
+                    if !quizError.isEmpty {
+                        Text(quizError)
+                            .font(.system(size: 12))
+                            .foregroundStyle(C.brand)
+                    }
+                }
+                .padding(.top, 10)
             }
             ForEach(Array(note.quiz.enumerated()), id: \.element.id) { index, q in
                 quizCard(index: index, q: q)
             }
         }
+    }
+
+    private func generateQuiz() async {
+        if genQuiz { return }
+        genQuiz = true
+        quizError = ""
+        do {
+            if SessionStore.shared.backendToken.isEmpty {
+                _ = await app.backend.ensureRegistered()
+            }
+            let payload: [JSON] = [
+                ["role": "system", "content": LearnPrompts.system],
+                ["role": "user", "content": LearnPrompts.quizPrompt(noteMarkdown: note.markdown)]
+            ]
+            let reply = try await app.backend.aiChatStream(
+                feature: "quiz", messages: payload, modelId: nil, cacheKey: nil,
+                onThinking: { _ in }, onDelta: { _ in }
+            )
+            let qs = parseQuizJSON(reply)
+            if qs.isEmpty {
+                quizError = "没有生成有效题目，请重试"
+            } else {
+                note.quiz = qs
+                note.updatedAt = Date()
+                NoteStore.update(note)
+                answers = [:]
+                results = [:]
+            }
+        } catch {
+            quizError = error.localizedDescription
+        }
+        genQuiz = false
     }
 
     private func quizCard(index: Int, q: QuizQuestion) -> some View {
@@ -541,5 +854,68 @@ struct LearnNoteDetailView: View {
             return true
         }
         return false
+    }
+}
+
+// MARK: - 解析辅助
+
+func extractTitle(_ markdown: String, fallback: String) -> String {
+    for line in markdown.split(separator: "\n") {
+        let s = line.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("# ") {
+            let t = String(s.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty { return t }
+        }
+    }
+    return fallback
+}
+
+func extractKeyPoints(_ markdown: String) -> [String] {
+    var points: [String] = []
+    var inSection = false
+    for line in markdown.split(separator: "\n") {
+        let s = line.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("## ") {
+            inSection = s.contains("重点")
+            continue
+        }
+        if inSection {
+            if s.hasPrefix("- ") || s.hasPrefix("* ") {
+                points.append(String(s.dropFirst(2)))
+            } else if let dot = s.range(of: ". "), s.first?.isNumber == true {
+                points.append(String(s[dot.upperBound...]))
+            }
+        }
+    }
+    return points
+}
+
+func parseQuizJSON(_ reply: String) -> [QuizQuestion] {
+    var s = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let fence = s.range(of: "```json"), let end = s.range(of: "```", range: fence.upperBound..<s.endIndex) {
+        s = String(s[fence.upperBound..<end.lowerBound])
+    }
+    if let start = s.firstIndex(of: "{"), let end = s.lastIndex(of: "}") {
+        s = String(s[start...end])
+    }
+    s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let data = s.data(using: .utf8),
+          let obj = (try? JSONSerialization.jsonObject(with: data)) as? JSON else { return [] }
+    return obj.jarr("questions").compactMap { q in
+        let stem = q.jstr("stem")
+        if stem.isEmpty { return nil }
+        var options: [String] = []
+        for o in q.jarrAny("options") {
+            if let str = o as? String { options.append(str) }
+        }
+        return QuizQuestion(
+            difficulty: q.jstr("difficulty").isEmpty ? "basic" : q.jstr("difficulty"),
+            type: q.jstr("type").isEmpty ? "single" : q.jstr("type"),
+            stem: stem,
+            options: options,
+            answer: q.jstr("answer"),
+            explanation: q.jstr("explanation"),
+            knowledgePoint: q.jstr("knowledge_point")
+        )
     }
 }
