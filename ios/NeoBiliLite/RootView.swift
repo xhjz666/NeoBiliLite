@@ -18,7 +18,7 @@ struct RootView: View {
         GlassDockItem(id: 1, title: "截图", icon: "photo.on.rectangle.angled"),
         GlassDockItem(id: 2, title: "番茄钟", icon: "timer"),
         GlassDockItem(id: 3, title: "娱乐", icon: "gamecontroller.fill"),
-        GlassDockItem(id: 4, title: "学习", icon: "graduationcap.fill"),
+        GlassDockItem(id: 4, title: "BiliLearn", icon: "graduationcap.fill"),
         GlassDockItem(id: 5, title: "我的", icon: "person.fill")
     ]
 

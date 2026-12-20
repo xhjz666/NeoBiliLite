@@ -11,7 +11,7 @@ struct AIAssistantView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var threadId = "general"
-    @State private var title = "AI 助手"
+    @State private var title = "AI 视频笔记"
     @State private var messages: [ChatMessage] = []
     @State private var input = ""
     @State private var isSending = false
@@ -45,7 +45,7 @@ struct AIAssistantView: View {
                             if messages.isEmpty && !isSending {
                                 Text(video == nil
                                      ? "有问题直接问，AI 会流式回答；思考过程会展开显示，正文出现后自动折叠。"
-                                     : "点击「总结本视频」生成学习笔记，也可以针对视频内容提问。")
+                                     : "点击「总结本视频」生成学习笔记，也可以针对视频内容追问。")
                                     .font(.system(size: 12))
                                     .foregroundStyle(C.t2)
                                     .padding(.top, 20)
@@ -308,10 +308,10 @@ struct AIAssistantView: View {
     private func setup() async {
         threadId = makeThreadId()
         if let loaded = ChatStore.thread(id: threadId) {
-            title = loaded.title.isEmpty ? (video?.title ?? "AI 助手") : loaded.title
+            title = loaded.title.isEmpty ? (video?.title ?? "AI 视频笔记") : loaded.title
             messages = loaded.messages
         } else {
-            title = video?.title ?? "AI 助手"
+            title = video?.title ?? "AI 笔记"
         }
         if video != nil, let b = bvid, !b.isEmpty {
             subtitleStatus = "正在获取讲稿…"
