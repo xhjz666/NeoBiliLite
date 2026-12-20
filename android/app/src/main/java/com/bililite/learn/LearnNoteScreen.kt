@@ -60,6 +60,7 @@ fun LearnStudyScreen(
     onSeek: (Long) -> Unit,
     onClose: () -> Unit,
     partLabel: String = "",
+    initialSubject: String = "general",
 ) {
     val context = LocalContext.current.applicationContext
     val store = remember(context) { com.bililite.ainotes.AiNotesStore(context) }
@@ -73,7 +74,7 @@ fun LearnStudyScreen(
     var note by remember(bvid, partLabel) { mutableStateOf<LearnNote?>(null) }
     var loaded by remember(bvid, partLabel) { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf("general") }
+    var subject by remember(initialSubject) { mutableStateOf(initialSubject) }
     var busy by remember { mutableStateOf(false) }        // 自测/复盘/听写等二次生成
     var busyText by remember { mutableStateOf("") }
 
@@ -171,6 +172,11 @@ private fun SetupPanel(
     subject: String, onSubject: (String) -> Unit,
     error: String, onStart: () -> Unit, onBackground: () -> Unit, onClose: () -> Unit,
 ) {
+    val hsOnly = LearnSubjects.highSchool.subjects.map { it.id } - setOf("english", "math")
+    var stageIndex by remember(subject) {
+        mutableIntStateOf(if (subject in hsOnly) 0 else 1)
+    }
+    val stage = LearnSubjects.stages[stageIndex]
     Column(
         Modifier.fillMaxSize().background(C.bg)
             .padding(horizontal = 20.dp).systemBarsPadding()
@@ -188,22 +194,50 @@ private fun SetupPanel(
                     color = C.t2, fontSize = 12.sp)
             }
             item {
-                Text("选择学科（决定笔记组织方式与自测题型）", color = C.t2, fontSize = 13.sp)
+                Text("选择学段与学科（决定笔记组织方式与自测题型）", color = C.t2, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LearnSubjects.stages.forEachIndexed { idx, st ->
+                        val on = idx == stageIndex
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (on) C.brand.copy(alpha = 0.14f) else C.card,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.2.dp, if (on) C.brand.copy(alpha = 0.6f) else C.line),
+                            modifier = Modifier.weight(1f).teakClickable { stageIndex = idx }
+                        ) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Text(st.title, color = if (on) C.brand else C.t1, fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text(st.subtitle, color = C.t2, fontSize = 10.sp, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             }
-            items(LearnSubjects.entries) { (id, label) ->
-                val selected = id == subject
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) C.brand.copy(alpha = 0.14f) else C.card,
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp, if (selected) C.brand.copy(alpha = 0.5f) else C.line),
-                    modifier = Modifier.fillMaxWidth().teakClickable { onSubject(id) }
+            item {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = selected, onClick = { onSubject(id) },
-                            colors = RadioButtonDefaults.colors(selectedColor = C.brand))
-                        Text(label, color = C.t1, fontSize = 14.sp)
+                    stage.subjects.forEach { opt ->
+                        val selected = opt.id == subject
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) C.brand else C.card,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp, if (selected) C.brand else C.line),
+                            modifier = Modifier.teakClickable { onSubject(opt.id) }
+                        ) {
+                            Text(
+                                opt.label,
+                                color = if (selected) C.onBrand else C.t1,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                 }
             }

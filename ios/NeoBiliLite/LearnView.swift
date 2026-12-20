@@ -3,8 +3,8 @@ import SwiftUI
 enum LearnPrompts {
     static let system = "你是「BiliLearn-AI」的资深学习助教，擅长把视频课程内容整理成结构化学习笔记。所有时间戳必须使用 HH:MM:SS 格式，且必须来自提供的字幕时间戳，禁止编造。数学公式用 LaTeX 表示：行内 $...$，独立公式 $$...$$。中文输出。"
 
-    static func notePrompt(title: String, transcript: String) -> String {
-        var p = "请根据下面的课程讲稿，整理一份可以直接复习的「教材精编」学习笔记，只输出 Markdown 正文（不要代码块包裹）。\n"
+    static func notePrompt(title: String, transcript: String, subject: String = "general") -> String {
+        var p = "请根据下面的课程讲稿（学科：\(LearnSubjects.label(subject))），整理一份可以直接复习的「教材精编」学习笔记，只输出 Markdown 正文（不要代码块包裹）。\n"
         p += "结构要求：\n"
         p += "1. 第一行用 `# 标题` 给出笔记标题；随后用 > 引用写出 4-8 句内容概述。\n"
         p += "2. 正文按学习逻辑分 3-8 个 `## 章节`；每个章节内部用小节标题 `###` 组织：先给严谨的定义/概念，再讲原理推导（步骤分条列出），再给例题与完整解答（如讲稿中有），最后给易错提醒。\n"
@@ -33,6 +33,8 @@ struct LearnView: View {
     @Environment(\.palette) private var C
 
     @State private var query = ""
+    @State private var stageIndex = 0
+    @State private var pickedSubject = "general"
     @State private var searching = false
     @State private var hits: [Video] = []
     @State private var notes: [LearnNote] = []
@@ -50,6 +52,7 @@ struct LearnView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 header
+                subjectCard
                 pickerCard
                 if generating { generatingCard }
                 if !errorText.isEmpty {
@@ -154,6 +157,71 @@ struct LearnView: View {
                 .foregroundStyle(C.t2)
         }
         .padding(.top, 4)
+    }
+
+    private var subjectCard: some View {
+        let stage = LearnSubjects.stages[min(stageIndex, LearnSubjects.stages.count - 1)]
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
+        return GlassCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("按学段选科目")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(C.t1)
+                Text("先选高中生或大学生，再点科目，直接搜对应网课。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(C.t2)
+                HStack(spacing: 10) {
+                    ForEach(LearnSubjects.stages.indices, id: \.self) { idx in
+                        let st = LearnSubjects.stages[idx]
+                        let on = idx == stageIndex
+                        Button {
+                            stageIndex = idx
+                        } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(st.title)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(on ? C.brand : C.t1)
+                                Text(st.subtitle)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(C.t2)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(on ? C.brand.opacity(0.14) : C.card)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(on ? C.brand.opacity(0.6) : C.line, lineWidth: on ? 1.2 : 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                LazyVGrid(columns: cols, spacing: 8) {
+                    ForEach(stage.subjects) { opt in
+                        let on = pickedSubject == opt.id
+                        Button {
+                            pickedSubject = opt.id
+                            query = opt.searchHint
+                            submit()
+                        } label: {
+                            Text(opt.label)
+                                .font(.system(size: 13, weight: on ? .semibold : .regular))
+                                .foregroundStyle(on ? C.onBrand : C.t1)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(on ? C.brand : C.card, in: Capsule(style: .continuous))
+                                .overlay(Capsule(style: .continuous).strokeBorder(on ? C.brand : C.line, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
     }
 
     private var pickerCard: some View {
@@ -352,9 +420,12 @@ struct LearnView: View {
             }
             progress = 0.22
             stage = "AI 正在整理教材精编笔记…"
+            let subjectId = pickedSubject == "general"
+                ? LearnSubjects.detect(video.title + " " + video.desc)
+                : pickedSubject
             let notePayload: [JSON] = [
                 ["role": "system", "content": LearnPrompts.system],
-                ["role": "user", "content": LearnPrompts.notePrompt(title: video.title, transcript: material)]
+                ["role": "user", "content": LearnPrompts.notePrompt(title: video.title, transcript: material, subject: subjectId)]
             ]
             var thinkLen = 0
             var outLen = 0
@@ -400,7 +471,7 @@ struct LearnView: View {
                 sourceTitle: video.title,
                 bvid: bvid,
                 cid: pageCid,
-                subject: LearnSubjects.detect(video.title + " " + noteTitle),
+                subject: subjectId,
                 status: "unread",
                 createdAt: now,
                 updatedAt: now,

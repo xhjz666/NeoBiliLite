@@ -566,7 +566,6 @@ private fun BiliAppContent() {
     val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val homeGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val cur = playing
-    val islandState = rememberAgentIslandState()
     Box(Modifier.fillMaxSize().leftEdgeBack { dispatchBack.value() }) {
         viewingUp?.let { target ->
             key(target.mid) {
@@ -635,10 +634,6 @@ private fun BiliAppContent() {
                         title = v.title, upName = up?.name.orEmpty(), upFace = up?.face.orEmpty(),
                         upId = v.upId,
                         onOpenUp = { mid, name, face -> viewingUp = UpTarget(mid, name, face) },
-                        islandState = islandState,
-                        onIslandOpen = {
-                            if (guestMode) { showAiLoginPrompt = true; false } else true
-                        },
                         onBack = ::navigateBack, durationSec = v.durationSec,
                         playCount = v.playCount, pubdate = v.pubdate,
                         resolveCid = { vm.resolveCid(it) },

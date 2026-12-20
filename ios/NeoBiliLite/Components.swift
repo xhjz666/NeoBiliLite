@@ -18,7 +18,11 @@ struct GlassCard<Content: View>: View {
             .padding(padding)
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(AnyShapeStyle(app.liquidGlass ? AnyShapeStyle(Material.ultraThinMaterial) : AnyShapeStyle(C.card)))
+                    .fill(AnyShapeStyle(app.liquidGlass ? AnyShapeStyle(Material.regularMaterial) : AnyShapeStyle(C.card)))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(app.liquidGlass ? C.card.opacity(0.55) : Color.clear)
+                    )
                     .overlay(
                         RoundedRectangle(cornerRadius: 22, style: .continuous)
                             .strokeBorder(
@@ -288,28 +292,23 @@ struct GlassDock: View {
             let radius = barH / 2
 
             ZStack(alignment: .topLeading) {
-                // 1) 栏体玻璃：真透材质 + 左上→右下高光 rim + 形状外投影（亮色）
+                // 1) 栏体：磨砂玻璃（v3.6.1：提高不透明度，只透一点点底图，文字清晰）
                 ZStack {
                     if app.liquidGlass {
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .fill(.ultraThinMaterial)
+                            .fill(.regularMaterial)
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .fill(dark ? Color.black.opacity(0.10) : Color.white.opacity(0.08))
+                            .fill(C.card.opacity(dark ? 0.55 : 0.58))
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(C.line.opacity(0.75), lineWidth: 0.8)
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
                             .strokeBorder(
                                 LinearGradient(
-                                    stops: [
-                                        .init(color: Color.white.opacity(0.6 * 0.75), location: 0),
-                                        .init(color: Color.white.opacity(0), location: 0.35),
-                                        .init(color: Color.white.opacity(0), location: 0.65),
-                                        .init(color: Color.white.opacity(0.6 * 0.75 * 0.5), location: 1)
-                                    ],
+                                    colors: [Color.white.opacity(dark ? 0.18 : 0.45), Color.white.opacity(0)],
                                     startPoint: .topLeading, endPoint: .bottomTrailing
                                 ),
-                                lineWidth: 1
+                                lineWidth: 0.8
                             )
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(C.line.opacity(0.8), lineWidth: 0.8)
                     } else {
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
                             .fill(C.card)
@@ -324,34 +323,17 @@ struct GlassDock: View {
                 .position(x: barW / 2, y: barH / 2)
                 .shadow(color: Color.black.opacity(dark ? 0 : 0.08), radius: 8, x: 0, y: 2)
 
-                // 2) 胶囊底：dockSelected（亮 黑12% / 暗 白16%），按压渐变为清玻璃
+                // 2) 唯一选中胶囊：柔和品牌色底 + 细描边（不再叠第二层灰/粉胶囊）
                 Capsule(style: .continuous)
-                    .fill(dark ? Color.white : Color.black)
-                    .opacity((dark ? 0.16 : 0.12) * (1 - press))
+                    .fill(C.card.opacity(dark ? 0.62 : 0.92))
+                    .overlay(Capsule(style: .continuous).fill(C.brand.opacity(dark ? 0.18 : 0.14)))
+                    .overlay(Capsule(style: .continuous).strokeBorder(C.brand.opacity(0.42), lineWidth: 1))
                     .frame(width: pillW, height: curPillH)
                     .position(x: pillCenterX, y: barH / 2)
 
-                if press > 0.001 {
-                    Capsule(style: .continuous)
-                        .fill(Color.black.opacity(0.03))
-                        .frame(width: pillW, height: curPillH)
-                        .position(x: pillCenterX, y: barH / 2)
-                }
-
-                // 3) 胶囊外基础 tab（次要色）
-                tabRow(tabW: tabW, barW: barW, barH: barH, tint: C.t2, scale: 1)
-
-                // 4) 胶囊内强调色 tab（裁进胶囊，1 → 1.2 倍按压放大）
-                tabRow(tabW: tabW, barW: barW, barH: barH, tint: C.brand, scale: accentScale)
-                    .mask(
-                        ZStack(alignment: .topLeading) {
-                            Color.clear
-                            Capsule(style: .continuous)
-                                .fill(Color.white)
-                                .frame(width: pillW, height: curPillH)
-                                .offset(x: pillLeft, y: pillTop)
-                        }
-                        .frame(width: barW, height: barH, alignment: .topLeading)
+                // 3) 单行 tab：随胶囊位置着色，选中项品牌色并轻微放大
+                tabRow(tabW: tabW, barW: barW, barH: barH, pos: pos, press: press)
+            .frame(width: barW, height: barH, alignment: .topLeading)
                     )
 
                 // 5) 手指下的白色光晕（亮 0.15 / 暗 0.08 × press，裁在栏体内）
@@ -475,21 +457,24 @@ struct GlassDock: View {
         .frame(height: barH)
     }
 
-    private func tabRow(tabW: CGFloat, barW: CGFloat, barH: CGFloat, tint: Color, scale: CGFloat) -> some View {
+    private func tabRow(tabW: CGFloat, barW: CGFloat, barH: CGFloat, pos: CGFloat, press: CGFloat) -> some View {
         HStack(spacing: 0) {
-            ForEach(items) { item in
+            ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                let dist = min(abs(CGFloat(idx) - pos), 1)
+                let raw = 1 - dist
+                let focus = raw * raw * (3 - 2 * raw)
                 VStack(spacing: 1) {
                     Image(systemName: item.icon)
                         .font(.system(size: 19, weight: .semibold))
                         .frame(height: 24)
                     Text(item.title)
-                        .font(.system(size: item.title.count > 6 ? 9 : 11, weight: .medium))
+                        .font(.system(size: item.title.count > 6 ? 9 : 11, weight: focus > 0.5 ? .semibold : .medium))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
-                .foregroundStyle(tint)
+                .foregroundStyle(focus > 0.45 ? C.brand : C.t2)
                 .frame(width: tabW, height: barH)
-                .scaleEffect(scale)
+                .scaleEffect(1 + 0.05 * focus + 0.07 * press * focus)
             }
         }
         .frame(width: barW, height: barH, alignment: .leading)

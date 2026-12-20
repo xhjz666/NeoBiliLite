@@ -356,13 +356,61 @@ struct LearnNote: Codable, Identifiable {
     }
 }
 
+struct LearnSubjectOption: Identifiable, Hashable {
+    let id: String
+    let label: String
+    let searchHint: String
+}
+
+struct LearnStage: Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let subjects: [LearnSubjectOption]
+}
+
 enum LearnSubjects {
+    static let highSchool = LearnStage(
+        id: "high_school",
+        title: "高中生",
+        subtitle: "语数英 + 理化生 + 史地政",
+        subjects: [
+            LearnSubjectOption(id: "chinese", label: "语文", searchHint: "高中语文 课程"),
+            LearnSubjectOption(id: "math", label: "数学", searchHint: "高中数学 高考"),
+            LearnSubjectOption(id: "english", label: "英语", searchHint: "高中英语 课程"),
+            LearnSubjectOption(id: "physics", label: "物理", searchHint: "高中物理 课程"),
+            LearnSubjectOption(id: "chemistry", label: "化学", searchHint: "高中化学 课程"),
+            LearnSubjectOption(id: "biology", label: "生物", searchHint: "高中生物 课程"),
+            LearnSubjectOption(id: "history", label: "历史", searchHint: "高中历史 课程"),
+            LearnSubjectOption(id: "geography", label: "地理", searchHint: "高中地理 课程"),
+            LearnSubjectOption(id: "politics", label: "政治", searchHint: "高中政治 课程")
+        ]
+    )
+
+    static let university = LearnStage(
+        id: "university",
+        title: "大学生",
+        subtitle: "公共课 / 高数 / 计算机 / 文科",
+        subjects: [
+            LearnSubjectOption(id: "general", label: "通用课程", searchHint: "大学课程"),
+            LearnSubjectOption(id: "english", label: "英语", searchHint: "大学英语 四六级"),
+            LearnSubjectOption(id: "math", label: "数理类", searchHint: "高等数学 线性代数 概率论"),
+            LearnSubjectOption(id: "cs", label: "计算机类", searchHint: "数据结构 计算机组成原理"),
+            LearnSubjectOption(id: "liberal", label: "文科类", searchHint: "大学文科 通识课程")
+        ]
+    )
+
+    static let stages: [LearnStage] = [highSchool, university]
+
+    private static let labelMap: [String: String] = [
+        "general": "通用课程", "english": "英语", "math": "数学",
+        "cs": "计算机类", "liberal": "文科类",
+        "chinese": "语文", "physics": "物理", "chemistry": "化学",
+        "biology": "生物", "history": "历史", "geography": "地理", "politics": "政治"
+    ]
+
     static func label(_ subject: String) -> String {
-        switch subject {
-        case "english": return "英语"
-        case "math": return "数学"
-        default: return "综合"
-        }
+        labelMap[subject] ?? "通用课程"
     }
 
     static func statusLabel(_ status: String) -> String {
@@ -383,7 +431,20 @@ enum LearnSubjects {
 
     static func detect(_ title: String) -> String {
         let lower = title.lowercased()
-        let keys = ["英语", "english", "单词", "词汇", "语法", "口语", "听力", "四六级", "雅思", "托福"]
-        return keys.contains(where: { lower.contains($0) }) ? "english" : "general"
+        let rules: [(String, [String])] = [
+            ("english", ["英语", "english", "单词", "词汇", "语法", "口语", "听力", "四六级", "雅思", "托福"]),
+            ("chinese", ["语文", "文言文", "古诗", "作文", "阅读理解"]),
+            ("math", ["数学", "导数", "函数", "几何", "代数", "概率", "微积分", "高数", "线性代数"]),
+            ("physics", ["物理", "力学", "电磁", "运动学", "牛顿"]),
+            ("chemistry", ["化学", "方程式", "元素周期", "有机化学"]),
+            ("biology", ["生物", "细胞", "遗传", "生态", "光合作用"]),
+            ("history", ["历史", "朝代", "近代史", "古代史"]),
+            ("geography", ["地理", "气候", "洋流", "地形", "板块"]),
+            ("politics", ["政治", "哲学", "经济生活", "文化生活", "法治"])
+        ]
+        for (id, keys) in rules where keys.contains(where: { lower.contains($0) }) {
+            return id
+        }
+        return "general"
     }
 }

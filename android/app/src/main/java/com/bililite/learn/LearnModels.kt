@@ -352,14 +352,58 @@ fun formatHms(totalSec: Long): String {
     return "%02d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60)
 }
 
-/** 学科列表（与 BiliLearn-AI SUBJECTS 一致）。 */
+/** 一个学科选项：id 用于存储与提示词，label 用于界面显示。 */
+data class LearnSubjectOption(val id: String, val label: String, val searchHint: String)
+
+/** 学段：高中生 / 大学生两个框。 */
+data class LearnStage(val id: String, val title: String, val subtitle: String, val subjects: List<LearnSubjectOption>)
+
+/** 学科列表：v3.6.1 起分「高中生 / 大学生」两套，可分别选择。 */
 object LearnSubjects {
-    val entries = listOf(
-        "general" to "通用课程",
-        "english" to "英语",
-        "math" to "数理类（高数/线代/概率论/物理）",
-        "cs" to "计算机类（组成原理/数据结构/算法/编程）",
-        "liberal" to "文科类",
+    val highSchool = LearnStage(
+        id = "high_school",
+        title = "高中生",
+        subtitle = "语数英 + 理化生 + 史地政",
+        subjects = listOf(
+            LearnSubjectOption("chinese", "语文", "高中语文 课程"),
+            LearnSubjectOption("math", "数学", "高中数学 高考"),
+            LearnSubjectOption("english", "英语", "高中英语 课程"),
+            LearnSubjectOption("physics", "物理", "高中物理 课程"),
+            LearnSubjectOption("chemistry", "化学", "高中化学 课程"),
+            LearnSubjectOption("biology", "生物", "高中生物 课程"),
+            LearnSubjectOption("history", "历史", "高中历史 课程"),
+            LearnSubjectOption("geography", "地理", "高中地理 课程"),
+            LearnSubjectOption("politics", "政治", "高中政治 课程"),
+        ),
     )
+
+    val university = LearnStage(
+        id = "university",
+        title = "大学生",
+        subtitle = "公共课 / 高数 / 计算机 / 文科",
+        subjects = listOf(
+            LearnSubjectOption("general", "通用课程", "大学课程"),
+            LearnSubjectOption("english", "英语", "大学英语 四六级"),
+            LearnSubjectOption("math", "数理类", "高等数学 线性代数 概率论"),
+            LearnSubjectOption("cs", "计算机类", "数据结构 计算机组成原理"),
+            LearnSubjectOption("liberal", "文科类", "大学文科 通识课程"),
+        ),
+    )
+
+    val stages: List<LearnStage> = listOf(highSchool, university)
+
+    /** 扁平列表（去重），供笔记标签与旧调用兼容。 */
+    val entries: List<Pair<String, String>> = (highSchool.subjects + university.subjects)
+        .distinctBy { it.id }
+        .map { it.id to it.label }
+
     fun label(id: String): String = entries.firstOrNull { it.first == id }?.second ?: "通用课程"
+
+    fun option(stage: LearnStage, id: String): LearnSubjectOption? =
+        stages.flatMap { it.subjects }.firstOrNull { it.id == id }
+
+    /** 已有笔记的学科属于哪个学段（默认返回大学/通用）。 */
+    fun stageOf(id: String): LearnStage =
+        if (highSchool.subjects.any { it.id == id } && id !in listOf("english", "math")) highSchool
+        else university
 }

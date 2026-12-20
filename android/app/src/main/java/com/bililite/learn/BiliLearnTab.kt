@@ -62,6 +62,7 @@ private data class SearchHit(
     val pic: String,
 )
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun BiliLearnTabScreen(
     vm: BiliViewModel,
@@ -84,6 +85,9 @@ fun BiliLearnTabScreen(
     var openError by remember { mutableStateOf("") }
     var showLibrary by remember { mutableStateOf(false) }
     var viewingNote by remember { mutableStateOf<LearnNote?>(null) }
+    // v3.6.1: 学段（高中生 / 大学生）+ 科目选择
+    var stageIndex by remember { mutableIntStateOf(0) }
+    var pickedSubject by remember { mutableStateOf("general") }
     val revision by LearnStore.revision.collectAsState()
     val jobs by LearnJobManager.jobs.collectAsState()
 
@@ -113,14 +117,7 @@ fun BiliLearnTabScreen(
         }
     }
 
-    fun submit() {
-        val text = query.trim()
-        if (text.isEmpty()) return
-        val bv = LearnCourseSource.extractBvid(text)
-        if (bv != null) {
-            opening = CoursePick(bv, null, "")
-            return
-        }
+    fun searchText(text: String) {
         searching = true
         searchError = ""
         scope.launch {
@@ -152,6 +149,17 @@ fun BiliLearnTabScreen(
         }
     }
 
+    fun submit() {
+        val text = query.trim()
+        if (text.isEmpty()) return
+        val bv = LearnCourseSource.extractBvid(text)
+        if (bv != null) {
+            opening = CoursePick(bv, null, "")
+            return
+        }
+        searchText(text)
+    }
+
     Box(Modifier.fillMaxSize().background(C.bg)) {
         Column(Modifier.fillMaxSize()) {
             TeakPageHeader(
@@ -163,6 +171,65 @@ fun BiliLearnTabScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 128.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                item {
+                    // v3.6.1: 学段 + 科目选择（高中生 / 大学生两个框）
+                    val stage = LearnSubjects.stages[stageIndex]
+                    TeakCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
+                        Text("按学段选科目", color = C.t1, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Text("先选高中生或大学生，再点科目，直接搜对应网课。",
+                            color = C.t2, fontSize = 12.sp, lineHeight = 18.sp)
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LearnSubjects.stages.forEachIndexed { idx, st ->
+                                val on = idx == stageIndex
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (on) C.brand.copy(alpha = 0.14f) else C.card,
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.2.dp, if (on) C.brand.copy(alpha = 0.6f) else C.line),
+                                    modifier = Modifier.weight(1f).clickable { stageIndex = idx }
+                                ) {
+                                    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                        Text(st.title, color = if (on) C.brand else C.t1, fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold)
+                                        Text(st.subtitle, color = C.t2, fontSize = 10.sp, maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            stage.subjects.forEach { opt ->
+                                val on = pickedSubject == opt.id
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (on) C.brand else C.card,
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp, if (on) C.brand else C.line),
+                                    modifier = Modifier.clickable {
+                                        pickedSubject = opt.id
+                                        query = opt.searchHint
+                                        searchText(opt.searchHint)
+                                    }
+                                ) {
+                                    Text(
+                                        opt.label,
+                                        color = if (on) C.onBrand else C.t1,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item {
                     // 「选课」卡：链接 / BV / 关键词都走这里
                     TeakCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
@@ -389,6 +456,7 @@ fun BiliLearnTabScreen(
                     }
                 },
                 partLabel = c.partTitle,
+                initialSubject = pickedSubject,
             )
         }
 

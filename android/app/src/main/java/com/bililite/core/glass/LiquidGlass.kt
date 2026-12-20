@@ -219,7 +219,12 @@ data class GlassStyle(
         private val shellShadow = GlassShadow(Color(0x14000000), 2.dp, 8.dp)
         private val panelShadow = GlassShadow(Color(0x1F000000), 8.dp, 24.dp)
 
-        /** PiliGlass 极致档：shell alpha 0.30 / blur 3 / saturation 1.5 / 折射 24。 */
+        /**
+         * v3.6.1：收回到「磨砂玻璃」而不是「透明水玻璃」。
+         * 之前 tintAlpha 只有 0.18、色散/折射拉满，底下的视频封面和彩色卡片直接透上来，
+         * 字完全看不清；现在用高不透明度底色 + 中等模糊 + 很轻的描边高光，
+         * 只保留一点透光和模糊层次，文字对比度稳定。折射默认关闭，不再把边缘拧变形。
+         */
         fun shell(radius: Dp = 32.dp, refraction: Boolean = true): GlassStyle {
             val q = LiquidGlass.quality
             return when {
@@ -228,32 +233,23 @@ data class GlassStyle(
                     cornerRadius = radius, rimOpacity = 0f,
                 )
                 q == 1 -> GlassStyle(
-                    blurSigma = 8f, saturation = 1.35f, tintAlpha = 0.40f,
+                    blurSigma = 12f, saturation = 1.05f, tintAlpha = 0.90f,
                     cornerRadius = radius, shadow = shellShadow,
-                    refractionHeight = if (refraction) 24f else 0f,
-                    refractionAmount = if (refraction) 24f else 0f,
-                    rimOpacity = if (refraction) 0.75f else 0f,
+                    rimOpacity = 0.25f,
                 )
                 else -> GlassStyle(
-                    blurSigma = 4f, saturation = 1.35f, tintAlpha = 0.18f,
+                    blurSigma = 12f, saturation = 1.05f, tintAlpha = 0.88f,
                     cornerRadius = radius, shadow = shellShadow,
-                    refractionHeight = if (refraction) 24f else 0f,
-                    refractionAmount = if (refraction) 24f else 0f,
-                    rimOpacity = 0.75f,
+                    rimOpacity = 0.35f,
                 )
             }
         }
 
-        /** 小玻璃胶囊（GlassCapsule）：折射 16 / 18，其余与 shell 一致。 */
-        fun capsule(radius: Dp = 32.dp, refraction: Boolean = true): GlassStyle {
-            val base = shell(radius, refraction)
-            return if (refraction && LiquidGlass.quality >= 1) base.copy(
-                refractionHeight = if (LiquidGlass.quality >= 2) 16f else 24f,
-                refractionAmount = if (LiquidGlass.quality >= 2) 18f else 24f,
-            ) else base
-        }
+        /** 小玻璃胶囊（GlassCapsule）：v3.6.1 与 shell 同档的磨砂材质。 */
+        fun capsule(radius: Dp = 32.dp, refraction: Boolean = true): GlassStyle =
+            shell(radius, refraction)
 
-        /** PiliGlass GlassBox（面板）：alpha 0.66 / blur 16 / 折射 16+18 / rim 0.75。 */
+        /** 面板：高不透明度磨砂底 + 轻描边，保证面板里文字清晰。 */
         fun panel(radius: Dp = 24.dp): GlassStyle {
             val q = LiquidGlass.quality
             return when {
@@ -262,27 +258,22 @@ data class GlassStyle(
                     cornerRadius = radius, rimOpacity = 0f,
                 )
                 q == 1 -> GlassStyle(
-                    blurSigma = 4f, saturation = 1.5f, tintAlpha = 0.75f,
+                    blurSigma = 12f, saturation = 1.04f, tintAlpha = 0.92f,
                     cornerRadius = radius, shadow = panelShadow,
                     rimOpacity = 0f,
                 )
                 else -> GlassStyle(
-                    blurSigma = 16f, saturation = 1.5f, tintAlpha = 0.66f,
+                    blurSigma = 14f, saturation = 1.04f, tintAlpha = 0.90f,
                     cornerRadius = radius, shadow = panelShadow,
-                    refractionHeight = 16f, refractionAmount = 18f,
-                    rimOpacity = 0.75f,
+                    rimOpacity = 0.30f,
                 )
             }
         }
 
-        /** PiliGlass 弹层/菜单（UiGlass.menu）：alpha 0.54 / 折射可开。 */
-        fun sheet(radius: Dp = 24.dp): GlassStyle {
-            val base = panel(radius)
-            if (LiquidGlass.quality >= 2) return base.copy(tintAlpha = 0.24f)
-            return base
-        }
+        /** 弹层/菜单：同样保持可读，不再做到 0.24 的近乎全透。 */
+        fun sheet(radius: Dp = 24.dp): GlassStyle = panel(radius).copy(tintAlpha = 0.92f)
 
-        /** 圆形按钮（GlassIconButton，liquid=true）：blur 3 / 折射 12+14 / rim 0.7。 */
+        /** 圆形按钮：磨砂底 + 轻 rim。 */
         fun round(radius: Dp = 18.dp): GlassStyle {
             val q = LiquidGlass.quality
             return when {
@@ -291,16 +282,14 @@ data class GlassStyle(
                     cornerRadius = radius, rimOpacity = 0f,
                 )
                 q == 1 -> GlassStyle(
-                    blurSigma = 8f, saturation = 1.35f, tintAlpha = 0.40f,
+                    blurSigma = 12f, saturation = 1.04f, tintAlpha = 0.90f,
                     cornerRadius = radius, shadow = shellShadow,
-                    refractionHeight = 12f, refractionAmount = 14f,
-                    rimOpacity = 0.525f,
+                    rimOpacity = 0.25f,
                 )
                 else -> GlassStyle(
-                    blurSigma = 4f, saturation = 1.35f, tintAlpha = 0.22f,
+                    blurSigma = 12f, saturation = 1.04f, tintAlpha = 0.88f,
                     cornerRadius = radius, shadow = shellShadow,
-                    refractionHeight = 12f, refractionAmount = 14f,
-                    rimOpacity = 0.525f,
+                    rimOpacity = 0.30f,
                 )
             }
         }
@@ -504,7 +493,7 @@ fun LiquidGlassPanel(
     val targetShape = shape
     val tintAlpha = (style.tintAlpha * alpha).coerceIn(0f, 1f)
     val glassTint = tintBase.copy(alpha = tintAlpha)
-    val fallbackColor = tintBase.copy(alpha = ((if (sampling) 0.24f else 0.48f) * alpha).coerceIn(0.08f, 0.8f))
+    val fallbackColor = tintBase.copy(alpha = ((if (sampling) 0.88f else 0.94f) * alpha).coerceIn(0.12f, 0.96f))
 
     Box(modifier) {
         // 1) 形状外阴影（GlassShadowPainter：evenOdd 挖空形状内部，绝不给玻璃内部压黑）

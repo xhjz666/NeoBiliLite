@@ -326,10 +326,14 @@ fun PiliGlassNavigationBar(
         val pillLeft = pillCenterX - pillW / 2f
         val pillTop = barHeightPx / 2f - pillH / 2f
 
-        // PiliGlass 极致档玻璃材质：alpha 0.30 / blur 3 / 饱和 1.5 / 折射 24+24 / rim 0.75
-        val shellStyle = remember { GlassStyle.shell(32.dp, refraction = true) }
-        val lensStyle = remember { GlassStyle.lens(28.dp, 1f) }
+        // v3.6.1：磨砂玻璃底栏 + 唯一一枚清晰选中胶囊。
+        // 旧版在这里叠了两整行 tab（灰底行 + 裁进胶囊的粉字行）再叠按压透镜，
+        // 玻璃又几乎全透，结果是「粉色胶囊和灰色胶囊同时看见」且字被底图冲得看不清。
+        val shellStyle = remember { GlassStyle.shell(32.dp, refraction = false) }
         val stadium = RoundedCornerShape(50)
+        val pillFill = if (dark) Color.White.copy(alpha = 0.13f) else Teak.accent.copy(alpha = 0.15f)
+        val pillBorder = Teak.accent.copy(alpha = if (dark) 0.50f else 0.42f)
+        val pillEdge = if (dark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.75f)
 
         Box(
             Modifier
@@ -356,7 +360,6 @@ fun PiliGlassNavigationBar(
                         while (true) {
                             val ev = awaitPointerEvent()
                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            // 外层 Dock 长按拖动接管（事件被消费）：本次不当 tab 拖动
                             if (ch.isConsumed) {
                                 takenOver = true
                                 break
@@ -410,14 +413,13 @@ fun PiliGlassNavigationBar(
                                 currentIndex = target
                                 onSelect(target)
                             } else if (!slopHit) {
-                                // 再点当前 tab：交给上层（回到顶部 / 刷新）
                                 onSelect(target)
                             }
                         }
                     }
                 }
         ) {
-            // 1) 栏体玻璃：按压放大（布局尺寸变化，采样坐标不偏）+ 横向拉伸
+            // 1) 栏体：高不透明度磨砂玻璃（只透一点点底图，文字始终清晰）
             val gsW = barDp * barScale * stretch
             val gsH = DockSpec.BAR_HEIGHT.dp * barScale
             if (glassOn) {
@@ -435,16 +437,12 @@ fun PiliGlassNavigationBar(
                         .align(Alignment.Center)
                         .requiredSize(gsW, gsH)
                         .clip(stadium)
-                        .background(if (dark) Color(0xF01B1B1F) else Color(0xF4F7F5FA))
-                        .border(0.6.dp, Teak.line.copy(alpha = 0.55f), stadium)
+                        .background(if (dark) Color(0xF21B1B1F) else Color(0xF7FBFAFD))
+                        .border(0.8.dp, Teak.line.copy(alpha = 0.55f), stadium)
                 )
             }
 
-            // 2) 胶囊底：dockSelected（亮：黑 12% / 暗：白 16%），按压时渐变为清玻璃透镜
-            //    （PiliGlass: Color.lerp(selectedFill, black 3%, press)）
-            val fill = if (dark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f)
-            val pressedFill = Color.Black.copy(alpha = 0.03f)
-            val pillColor = if (glassOn) androidx.compose.ui.graphics.lerp(fill, pressedFill, press) else fill
+            // 2) 唯一选中胶囊：柔和的品牌色底 + 一根细描边，不再有第二层灰色/粉色叠层
             Box(
                 Modifier
                     .offset { IntOffset(pillLeft.roundToInt(), pillTop.roundToInt()) }
@@ -453,103 +451,42 @@ fun PiliGlassNavigationBar(
                         with(density) { pillH.toDp() }
                     )
                     .clip(stadium)
-                    .background(pillColor)
+                    .background(C.card.copy(alpha = if (dark) 0.62f else 0.92f))
+                    .background(pillFill)
+                    .border(1.dp, pillBorder, stadium)
             )
 
-            // 3) 基础 tab 行（胶囊外，次要色）
+            // 3) 单行 tab：颜色按与胶囊中心的距离连续过渡（胶囊外灰、胶囊内品牌色）
             DockTabRow(
                 items = items,
                 tabDp = tabDp,
-                tint = C.t2,
-                scale = 1f,
+                pos = pos,
+                press = press,
                 modifier = Modifier.fillMaxSize().padding(horizontal = padDp)
             )
-
-            // 4) 胶囊内的强调色 tab（裁进胶囊里，随按压 1 → 1.2 放大）
-            val accentScale = lerpFloat(1f, 1.2f, press)
-            Box(
-                Modifier
-                    .offset { IntOffset(pillLeft.roundToInt(), pillTop.roundToInt()) }
-                    .size(
-                        with(density) { pillW.toDp() },
-                        with(density) { pillH.toDp() }
-                    )
-                    .clip(stadium)
-            ) {
-                DockTabRow(
-                    items = items,
-                    tabDp = tabDp,
-                    tint = Teak.accent,
-                    scale = accentScale,
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(-pillLeft.roundToInt(), -pillTop.roundToInt())
-                        }
-                        .width(barDp)
-                        .height(DockSpec.BAR_HEIGHT.dp)
-                        .padding(horizontal = padDp)
-                )
-            }
-
-            // 5) 胶囊透镜（按下才出现，位于强调色 tab 之上，连图标一起折射）
-            if (glassOn && press > 0.01f) {
-                LiquidGlassPanel(
-                    modifier = Modifier
-                        .offset { IntOffset(pillLeft.roundToInt(), pillTop.roundToInt()) }
-                        .size(
-                            with(density) { pillW.toDp() },
-                            with(density) { pillH.toDp() }
-                        ),
-                    shape = stadium,
-                    style = lensStyle,
-                    sampling = true
-                ) {}
-            } else if (!glassOn && press > 0.01f) {
-                Box(
-                    Modifier
-                        .offset { IntOffset(pillLeft.roundToInt(), pillTop.roundToInt()) }
-                        .size(
-                            with(density) { pillW.toDp() },
-                            with(density) { pillH.toDp() }
-                        )
-                        .clip(stadium)
-                        .background(Color.Black.copy(alpha = 0.03f))
-                )
-            }
-
-            // 6) 手指下的白色径向光晕（GlassRimPainter glow：亮 0.15 / 暗 0.08 × press）
-            if (press > 0.01f) {
-                Box(
-                    Modifier.matchParentSize().clip(stadium).drawBehind {
-                        val alpha = (if (dark) 0.08f else 0.15f) * press
-                        drawRect(
-                            Brush.radialGradient(
-                                colors = listOf(Color.White.copy(alpha = alpha), Color.Transparent),
-                                center = Offset(pillCenterX, size.height / 2f),
-                                radius = size.height
-                            )
-                        )
-                    }
-                )
-            }
         }
     }
 }
 
-/** 一排 tab：图标 24dp + 标签 11sp；[scale] 用于 PiliGlass 胶囊内的 1→1.2 按压放大。 */
+/** 单行 tab：图标 24dp + 标签 11sp；选中项随胶囊位置连续着色并轻微放大。 */
 @Composable
 private fun DockTabRow(
     items: List<GlassNavItem>,
     tabDp: Dp,
-    tint: Color,
-    scale: Float,
+    pos: Float,
+    press: Float,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier.fillMaxHeight(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        items.forEach { item ->
+        items.forEachIndexed { index, item ->
+            val dist = abs((index + 0.5f) - (pos + 0.5f)).coerceIn(0f, 1f)
+            val raw = 1f - dist
+            val focus = raw * raw * (3f - 2f * raw)
+            val tint = androidx.compose.ui.graphics.lerp(C.t2, Teak.accent, focus)
+            val scale = 1f + 0.05f * focus + 0.07f * press * focus
             Column(
                 modifier = Modifier
                     .width(tabDp)
@@ -573,7 +510,7 @@ private fun DockTabRow(
                     fontSize = if (item.label.length > 6) 9.sp else 11.sp,
                     lineHeight = 12.sp,
                     color = tint,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = if (focus > 0.5f) FontWeight.SemiBold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     softWrap = false,

@@ -151,8 +151,6 @@ fun PlayerScreen(
     // v3.5.0: 视频页 UP 主主页入口 + AI 岛
     upId: String = "",
     onOpenUp: (String, String, String) -> Unit = { _, _, _ -> },
-    islandState: AgentIslandState? = null,
-    onIslandOpen: () -> Boolean = { true },
     // v2.8.0: 截图。screenshots 为当前视频的截图记录（截图分栏展示），
     // onAddScreenshot 在截图落盘后由播放器回调（外层负责入库），
     // onDeleteScreenshot 删除一条记录（外层负责删文件 + 数据库）。
@@ -176,8 +174,6 @@ fun PlayerScreen(
     var aiDialogLaunch by remember(bvid) { mutableStateOf<com.bililite.ainotes.AiNotesLaunch?>(null) }
     // v3.0.0: BiliLearn 学习页（教材精编笔记 / 自测 / 脑图 / 复盘 / 答疑）
     var learnOpen by remember(bvid) { mutableStateOf(false) }
-    // v3.5.2: AI 岛点击 → 一键总结当前视频（不再跳 Agent 找课）
-    var learnSummaryReq by remember(bvid) { mutableIntStateOf(0) }
     var learnTranscript by remember(bvid) { mutableStateOf("") }
     val pref = remember(ctx) { ctx.getSharedPreferences("bililite_pref", Context.MODE_PRIVATE) }
     var autoNext by remember { mutableStateOf(pref.getBoolean("auto_next", true)) }
@@ -324,8 +320,7 @@ fun PlayerScreen(
             // v3.0.0: 打开 BiliLearn 学习页
             onOpenLearn = { transcript -> learnTranscript = transcript; learnOpen = true },
             upMid = upMid,
-            funMode = funMode,
-            summaryTrigger = learnSummaryReq)
+            funMode = funMode)
     })
     val movablePlayer = remember(bvid) { movableContentOf { playerContent.value() } }
     val seasons = seasonVideos.ifEmpty { playlist }
@@ -398,15 +393,8 @@ fun PlayerScreen(
         // 又不会把玻璃面板自己录进背景层造成黑块/递归。
         com.bililite.core.glass.LiquidGlassHost(
             Modifier.fillMaxSize(),
-            active = com.bililite.core.BiliTheme.liquidGlass &&
-                (islandState != null || aiDialogLaunch != null),
+            active = com.bililite.core.BiliTheme.liquidGlass && aiDialogLaunch != null,
             overlay = {
-                if (islandState != null && !learnOpen) {
-                    AgentIslandOverlay(
-                        state = islandState,
-                        onOpenAgent = { if (onIslandOpen()) learnSummaryReq++ },
-                    )
-                }
                 aiDialogLaunch?.let { launch ->
                     // v2.6.0: 内联浮岛——不再用 Dialog 独占窗口，岛外还能正常点播放/暂停。
                     com.bililite.ainotes.AiNotesDialog(launch = launch,
@@ -1021,9 +1009,7 @@ private fun Player(
     // v3.2.0: 画面弹幕要判断「是不是 UP 主发的」，所以要拿到 UP 的 mid
     upMid: String = "",
     // v3.4.0：娱乐模式下整块 AI 关闭（总结 / 答疑 / 字幕识别都不给）
-    funMode: Boolean = false,
-    // v3.5.2：外部（AI 岛）请求触发一键学习总结
-    summaryTrigger: Int = 0
+    funMode: Boolean = false
 ) {
     val ctx = LocalContext.current
     val latestCid by rememberUpdatedState(cid)
@@ -2065,14 +2051,6 @@ private fun Player(
             }
         }
     }
-    var lastSummaryTrigger by remember { mutableIntStateOf(0) }
-    LaunchedEffect(summaryTrigger, mediaReady, loadedCid) {
-        if (summaryTrigger > 0 && summaryTrigger != lastSummaryTrigger && mediaReady && loadedCid != null) {
-            lastSummaryTrigger = summaryTrigger
-            triggerLearnSummary()
-        }
-    }
-
     // v0.4.4: 全屏屏幕锁定——锁定时固定横屏方向,防止误旋转
     // v2.8.0 fix: 解锁分支原来写的是同一个值（SENSOR_LANDSCAPE），解锁永远不生效；
     // 改回 FULL_USER 才能真正恢复自由旋转。
