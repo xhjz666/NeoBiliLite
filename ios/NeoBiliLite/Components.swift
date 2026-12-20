@@ -286,9 +286,6 @@ struct GlassDock: View {
             let pillW = tabW * sx
             let curPillH = pillH * sy
             let pillCenterX = pad + (pos + 0.5) * tabW
-            let pillLeft = pillCenterX - pillW / 2
-            let pillTop = barH / 2 - curPillH / 2
-            let accentScale = 1 + 0.2 * press
             let radius = barH / 2
 
             ZStack(alignment: .topLeading) {
@@ -333,51 +330,6 @@ struct GlassDock: View {
 
                 // 3) 单行 tab：随胶囊位置着色，选中项品牌色并轻微放大
                 tabRow(tabW: tabW, barW: barW, barH: barH, pos: pos, press: press)
-            .frame(width: barW, height: barH, alignment: .topLeading)
-                    )
-
-                // 5) 手指下的白色光晕（亮 0.15 / 暗 0.08 × press，裁在栏体内）
-                if press > 0.01 {
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    Color.white.opacity((dark ? 0.08 : 0.15) * press),
-                                    Color.white.opacity(0)
-                                ],
-                                center: .center, startRadius: 0, endRadius: barH
-                            )
-                        )
-                        .frame(width: barH * 2, height: barH * 2)
-                        .position(x: pillCenterX, y: barH / 2)
-                        .mask(
-                            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                                .frame(width: barW, height: barH)
-                                .offset(x: 0, y: 0)
-                        )
-                }
-
-                // 6) 按压时胶囊上的清玻璃透镜（位于强调色 tab 之上）
-                if app.liquidGlass && press > 0.01 {
-                    ZStack {
-                        Capsule(style: .continuous).fill(.ultraThinMaterial)
-                        Capsule(style: .continuous)
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.55), Color.white.opacity(0), Color.white.opacity(0.3)],
-                                    startPoint: .topLeading, endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1
-                            )
-                        Capsule(style: .continuous)
-                            .stroke(Color.black.opacity(0.15), lineWidth: 8)
-                            .blur(radius: 4)
-                            .clipShape(Capsule(style: .continuous))
-                    }
-                    .frame(width: pillW, height: curPillH)
-                    .opacity(Double(min(max(press, 0), 1)))
-                    .position(x: pillCenterX, y: barH / 2)
-                }
             }
             .frame(width: barW, height: barH, alignment: .topLeading)
             .offset(x: pull)
