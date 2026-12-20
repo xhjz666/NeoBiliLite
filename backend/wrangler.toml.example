@@ -1,0 +1,11 @@
+# 复制为 wrangler.toml 后修改 id 并 `wrangler deploy`
+name = "bililite-backend"
+main = "bililite-backend-worker.js"
+compatibility_date = "2026-11-01"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "替换为你的 KV 命名空间 id"
+
+[triggers]
+crons = ["0 16 1 * *", "0 17 * * *"]
