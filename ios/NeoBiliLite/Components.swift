@@ -316,22 +316,24 @@ struct GlassDock: View {
                     }
                 }
                 .frame(width: barW, height: barH)
-                .scaleEffect(x: barScale * stretch, y: barScale, anchor: .center)
-                .position(x: barW / 2, y: barH / 2)
                 .shadow(color: Color.black.opacity(dark ? 0 : 0.08), radius: 8, x: 0, y: 2)
 
                 // 2) 唯一选中胶囊：柔和品牌色底 + 细描边（不再叠第二层灰/粉胶囊）
+                //    胶囊夹在栏体内，与图标行共用同一坐标系，永不错位
                 Capsule(style: .continuous)
                     .fill(C.card.opacity(dark ? 0.62 : 0.92))
                     .overlay(Capsule(style: .continuous).fill(C.brand.opacity(dark ? 0.18 : 0.14)))
                     .overlay(Capsule(style: .continuous).strokeBorder(C.brand.opacity(0.42), lineWidth: 1))
-                    .frame(width: pillW, height: curPillH)
+                    .frame(width: pillW, height: min(curPillH, barH - 8))
                     .position(x: pillCenterX, y: barH / 2)
 
                 // 3) 单行 tab：随胶囊位置着色，选中项品牌色并轻微放大
                 tabRow(tabW: tabW, barW: barW, barH: barH, pos: pos, press: press)
             }
             .frame(width: barW, height: barH, alignment: .topLeading)
+            // v3.6.2：整条栏（栏体 + 胶囊 + 图标行）一起缩放，不再只缩栏体。
+            // 旧版栏体单独 scaleEffect、胶囊和图标行按未缩放坐标画，两者必然错位。
+            .scaleEffect(x: barScale * stretch, y: barScale, anchor: .center)
             .offset(x: pull)
             .contentShape(Rectangle())
             .gesture(

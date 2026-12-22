@@ -164,11 +164,7 @@ fun LiquidGlassHost(
                     state.sourceSize = it.size
                 }
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .then(if (on) Modifier.liquefiable(liquidState) else Modifier)
-            ) { content() }
+            Box(Modifier.fillMaxSize()) { content() }
             // 玻璃面板：不录进背景层，避免自我引用
             Box(Modifier.fillMaxSize()) { overlay() }
         }
@@ -485,7 +481,12 @@ fun LiquidGlassPanel(
     val state = LocalLiquidGlass.current
     val liquidState = LocalLiquidState.current
     val active = LiquidGlass.enabled && state?.active == true
-    val useLiquid = active && sampling && liquidState != null
+    // v3.6.2：彻底关闭 fletchmckee/liquid 的实时背景采样。
+    // 真机表现（用户反馈 + 录屏）：按住时面板里的内容整块消失，松手后采样区域与
+    // 选中胶囊错位。根因是采样图层在尺寸/位置每帧变化时不会重新录屏，采样纹理
+    // 落在旧区域甚至为空，liquid 节点就会把内容画成透明。现在统一走「磨砂半透明
+    // 底色 + 描边高光 + 外阴影」的确定性渲染，任何交互状态下内容都不会丢。
+    val useLiquid = false && active && sampling && liquidState != null
     val density = LocalDensity.current
     val colorScheme = MaterialTheme.colorScheme
     val dark = BiliTheme.dark
@@ -493,7 +494,9 @@ fun LiquidGlassPanel(
     val targetShape = shape
     val tintAlpha = (style.tintAlpha * alpha).coerceIn(0f, 1f)
     val glassTint = tintBase.copy(alpha = tintAlpha)
-    val fallbackColor = tintBase.copy(alpha = ((if (sampling) 0.88f else 0.94f) * alpha).coerceIn(0.12f, 0.96f))
+    val fallbackColor = tintBase.copy(
+        alpha = (style.tintAlpha * alpha).coerceIn(0.55f, 0.97f)
+    )
 
     Box(modifier) {
         // 1) 形状外阴影（GlassShadowPainter：evenOdd 挖空形状内部，绝不给玻璃内部压黑）

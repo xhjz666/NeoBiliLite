@@ -340,6 +340,13 @@ fun PiliGlassNavigationBar(
                 .width(barDp)
                 .height(DockSpec.BAR_HEIGHT.dp)
                 .offset { IntOffset(pull.roundToInt(), 0) }
+                // v3.6.2：整条栏（含栏体 / 选中胶囊 / 图标行）一起用 graphicsLayer 缩放，
+                // 不再改布局尺寸。旧版只把栏体 requiredSize 成 gsW×gsH，胶囊和图标行仍按
+                // 未缩放坐标画，按压/拖拽时两者必然错位——就是「粉色胶囊和灰色栏体不重叠」。
+                .graphicsLayer {
+                    scaleX = barScale * stretch
+                    scaleY = barScale
+                }
                 .pointerInput(count, tabPx, barPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -419,36 +426,35 @@ fun PiliGlassNavigationBar(
                     }
                 }
         ) {
-            // 1) 栏体：高不透明度磨砂玻璃（只透一点点底图，文字始终清晰）
-            val gsW = barDp * barScale * stretch
-            val gsH = DockSpec.BAR_HEIGHT.dp * barScale
+            // 1) 栏体：磨砂玻璃底，尺寸固定为布局尺寸（缩放交给外层 graphicsLayer）
             if (glassOn) {
                 LiquidGlassPanel(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .requiredSize(gsW, gsH),
+                    modifier = Modifier.fillMaxSize(),
                     shape = stadium,
                     style = shellStyle,
-                    sampling = true,
+                    sampling = false,
                 ) {}
             } else {
                 Box(
                     Modifier
-                        .align(Alignment.Center)
-                        .requiredSize(gsW, gsH)
+                        .fillMaxSize()
                         .clip(stadium)
                         .background(if (dark) Color(0xF21B1B1F) else Color(0xF7FBFAFD))
                         .border(0.8.dp, Teak.line.copy(alpha = 0.55f), stadium)
                 )
             }
 
-            // 2) 唯一选中胶囊：柔和的品牌色底 + 一根细描边，不再有第二层灰色/粉色叠层
+            // 2) 唯一选中胶囊：柔和的品牌色底 + 一根细描边，不再有第二层灰色/粉色叠层。
+            //    胶囊与图标行共用同一套布局坐标，并夹在栏体内，按压时也不会冲出栏体。
+            val maxPillH = barHeightPx - with(density) { 8.dp.toPx() }
+            val pillHC = minOf(pillH, maxPillH)
+            val pillTopC = (barHeightPx - pillHC) / 2f
             Box(
                 Modifier
-                    .offset { IntOffset(pillLeft.roundToInt(), pillTop.roundToInt()) }
+                    .offset { IntOffset(pillLeft.roundToInt(), pillTopC.roundToInt()) }
                     .size(
                         with(density) { pillW.toDp() },
-                        with(density) { pillH.toDp() }
+                        with(density) { pillHC.toDp() }
                     )
                     .clip(stadium)
                     .background(C.card.copy(alpha = if (dark) 0.62f else 0.92f))

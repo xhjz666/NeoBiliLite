@@ -381,6 +381,96 @@ final class BiliApi {
         return j.jarr("data").compactMap { BiliParser.video(fromFeed: $0) }
     }
 
+    // MARK: - UP 主 / 订阅
+
+    /// UP 主投稿列表。优先 WBI `space/wbi/arc/search`（最小参数集，实测不会被风控），
+    /// 失败回退非 WBI `space/arc/list`（返回 data.archives）。
+    func userVideos(mid: String, pn: Int = 1, ps: Int = 30) async throws -> (videos: [Video], total: Int) {
+        let params: [String: String] = [
+            "mid": mid, "pn": "\(pn)", "ps": "\(ps)", "order": "pubdate"
+        ]
+        var data: JSON?
+        if let w = try? await wbiGet("https://api.bilibili.com/x/space/wbi/arc/search", params, space: true),
+           w.jint("code") == 0 {
+            data = w.jobj("data")
+        } else if let g = try? await get(
+            "https://api.bilibili.com/x/space/arc/list?mid=\(mid)&pn=\(pn)&ps=\(ps)&order=pubdate",
+            space: true
+        ), g.jint("code") == 0 {
+            data = g.jobj("data")
+        }
+        guard let data = data else {
+            throw AppError("获取 UP 主视频失败，可能被风控，请稍后重试")
+        }
+        var list = data.jobj("list")?.jarr("vlist") ?? []
+        if list.isEmpty { list = data.jarr("archives") }
+        if list.isEmpty { list = data.jarr("vlist") }
+        var total = data.jobj("page")?.jint("count") ?? 0
+        if total == 0 { total = data.jint("count") }
+        if total == 0 { total = data.jint("total_count") }
+
+        let videos: [Video] = list.compactMap { o in
+            let bvid = o.jstr("bvid")
+            if bvid.isEmpty { return nil }
+            let author = o.jobj("author") ?? [:]
+            let dur = o.jint("duration")
+            let created = o.jlong("created")
+            return Video(
+                id: o.jlong("aid"),
+                bvid: bvid,
+                cid: 0,
+                upId: mid,
+                upName: author.jstr("name"),
+                title: stripHTML(o.jstr("title")),
+                durationSec: dur > 0 ? dur : parseDurationText(o.jstr("length")),
+                pic: fixURL(o.jstr("pic")),
+                playCount: o.jlong("play"),
+                pubdate: created != 0 ? created : o.jlong("pubdate"),
+                desc: o.jstr("description")
+            )
+        }
+        return (videos, total)
+    }
+
+    /// 搜索 UP 主（带粉丝数，防止选错）。
+    func searchUps(keyword: String) async throws -> [SubUp] {
+        let j = try await wbiGet(
+            "https://api.bilibili.com/x/web-interface/wbi/search/type",
+            ["search_type": "bili_user", "keyword": keyword, "page": "1"]
+        )
+        guard j.jint("code") == 0 else {
+            let m = j.jstr("message")
+            throw AppError(m.isEmpty ? "搜索 UP 主失败" : m)
+        }
+        let items = j.jobj("data")?.jarr("result") ?? []
+        return items.compactMap { o in
+            let mid = o.jstr("mid")
+            if mid.isEmpty { return nil }
+            return SubUp(
+                id: mid,
+                name: stripHTML(o.jstr("uname")),
+                face: fixURL(o.jstr("upic")),
+                fans: o.jlong("fans")
+            )
+        }
+    }
+
+    /// B 站关注列表（用于一键导入订阅；需要登录）。
+    func followings(mid: String, pn: Int = 1) async throws -> [SubUp] {
+        let j = try await get(
+            "https://api.bilibili.com/x/relation/followings?vmid=\(mid)&pn=\(pn)&ps=50&order=desc"
+        )
+        guard j.jint("code") == 0 else {
+            let m = j.jstr("message")
+            throw AppError(m.isEmpty ? "获取关注列表失败" : m)
+        }
+        return (j.jobj("data")?.jarr("list") ?? []).compactMap { o in
+            let id = o.jstr("mid")
+            if id.isEmpty { return nil }
+            return SubUp(id: id, name: o.jstr("uname"), face: fixURL(o.jstr("face")))
+        }
+    }
+
     // MARK: - Play stream
 
     private func isEdgeNode(_ urlString: String) -> Bool {
@@ -438,42 +528,69 @@ final class BiliApi {
         (data?.jarrAny("accept_quality") ?? []).contains { jsonInt($0) == qn }
     }
 
-    /// v3.5.2：移植 PiliGlass 取流 —— WBI `/x/player/wbi/playurl` + fnval=4048 + try_look=1，
-    /// qn=129 一次拿全清晰度，缺失清晰度补拉合并；DASH 主源（AVC 优先、AAC 音轨），旧接口兜底。
+    /// v3.6.2：取流改为「durl 渐进式 MP4 为主源 + WBI DASH 备选」，与 Android v3.6.1 对齐。
+    ///
+    /// 旧版以 DASH（音视频两条独立 fMP4）为主源，AVPlayer 必须先用 AVMutableComposition
+    /// 把两条轨合成，真机上经常合成失败或一直停在加载中 —— 表现就是「所有视频都看不了」。
+    /// 现在先请求 durl（platform=html5, fnval=0，单文件 MP4、音视频合一，AVPlayer 直接播），
+    /// DASH 只作为清晰度列表来源和备用线路。
     func playStream(bvid: String, cid: Int64, qn: Int = 64) async throws -> StreamInfo {
         await ensureBuvid()
+        let qnPart = qn > 0 ? "&qn=\(qn)" : ""
+        let durlURL = "https://api.bilibili.com/x/player/playurl?bvid=\(bvid)&cid=\(cid)\(qnPart)&fnver=0&fourk=1&fnval=0&platform=html5"
         let wbiBase: [String: String] = [
             "bvid": bvid,
             "cid": "\(cid)",
             "fnval": "4048",
             "fourk": "1",
             "fnver": "0",
-            "qlook": "1",
             "try_look": "1",
             "gaia_source": "pre-load",
             "isGaiaAvoided": "true",
             "web_location": "1315873",
             "voice_balance": "1"
         ]
+
+        var durlData: JSON?
         var wbiData: JSON?
         var wbiDash: JSON?
-        if let j = try? await wbiGet("https://api.bilibili.com/x/player/wbi/playurl", wbiBase.merging(["qn": "129"]) { $1 }, space: false),
+        var failMsg = ""
+
+        // ① durl：主源
+        if let j = try? await get(durlURL) {
+            if j.jint("code") == 0 {
+                durlData = j.jobj("data")
+            } else {
+                failMsg = j.jstr("message")
+            }
+        }
+
+        // ② WBI DASH：清晰度列表 + 备用线路（失败不影响主源播放）
+        if let j = try? await wbiGet("https://api.bilibili.com/x/player/wbi/playurl",
+                                     wbiBase.merging(["qn": "129"]) { $1 }, space: false),
            j.jint("code") == 0 {
             wbiData = j.jobj("data")
             wbiDash = wbiData?.jobj("dash")
+        } else if failMsg.isEmpty {
+            failMsg = "播放地址获取失败"
         }
+
+        // 目标清晰度不在首批轨道里但接口声明支持 → 补拉合并
         if var dash = wbiDash, qn > 0, !dashHasQuality(dash, qn), acceptHasQuality(wbiData, qn) {
-            if let j2 = try? await wbiGet("https://api.bilibili.com/x/player/wbi/playurl", wbiBase.merging(["qn": "\(qn)"]) { $1 }, space: false),
+            if let j2 = try? await wbiGet("https://api.bilibili.com/x/player/wbi/playurl",
+                                          wbiBase.merging(["qn": "\(qn)"]) { $1 }, space: false),
                j2.jint("code") == 0, let d2 = j2.jobj("data")?.jobj("dash") {
                 var vids = dash.jarr("video")
                 let seen = Set(vids.map { "\($0.jint("id")):\($0.jstr("codecs")):\($0.jlong("bandwidth"))" })
-                for v in d2.jarr("video") where !seen.contains("\(v.jint("id")):\(v.jstr("codecs")):\(v.jlong("bandwidth"))") {
+                for v in d2.jarr("video")
+                where !seen.contains("\(v.jint("id")):\(v.jstr("codecs")):\(v.jlong("bandwidth"))") {
                     vids.append(v)
                 }
                 dash["video"] = vids
                 var auds = dash.jarr("audio")
                 let seenA = Set(auds.map { "\($0.jint("id")):\($0.jlong("bandwidth"))" })
-                for a in d2.jarr("audio") where !seenA.contains("\(a.jint("id")):\(a.jlong("bandwidth"))") {
+                for a in d2.jarr("audio")
+                where !seenA.contains("\(a.jint("id")):\(a.jlong("bandwidth"))") {
                     auds.append(a)
                 }
                 dash["audio"] = auds
@@ -481,55 +598,60 @@ final class BiliApi {
             }
         }
 
-        var videoUrl = ""
-        var audioUrl = ""
-        var backups: [String] = []
+        // DASH 候选（备用线路）
+        var dashMain = ""
+        var dashBackups: [String] = []
         if let dash = wbiDash, !dashTracks(dash, "video").isEmpty,
            let vTrack = pickDashVideoTrack(dashTracks(dash, "video"), qn: qn),
            let vUrl = pickDashUrl(vTrack) {
-            videoUrl = vUrl
-            if let aTrack = pickDashAudioTrack(dashTracks(dash, "audio")), let aUrl = pickDashUrl(aTrack) {
-                audioUrl = aUrl
-            }
-            backups.append(audioUrl.isEmpty ? vUrl : "dash:\(vUrl)|\(audioUrl)")
-        }
-
-        // 兜底：旧 playurl（durl + fnval=16），仅在 WBI 未返回可用 DASH 时请求
-        if videoUrl.isEmpty {
-            let qnPart = qn > 0 ? "&qn=\(qn)" : ""
-            let base = "https://api.bilibili.com/x/player/playurl?bvid=\(bvid)&cid=\(cid)\(qnPart)&fnver=0&fourk=1"
-            let durlJ = try? await get(base + "&fnval=0&platform=html5")
-            let dashJ = try? await get(base + "&fnval=16")
-            let ddata = durlJ?.jobj("data")
-            let dashD = dashJ?.jobj("data")
-            let durlObj = ddata?.jarr("durl").first
-            let durlUrl = durlObj?.jstr("url") ?? ""
-            var oldDash = ""
-            if let dash = dashD?.jobj("dash"), !dashTracks(dash, "video").isEmpty,
-               let vTrack = pickDashVideoTrack(dashTracks(dash, "video"), qn: qn),
-               let vUrl = pickDashUrl(vTrack) {
-                let aUrl = pickDashAudioTrack(dashTracks(dash, "audio")).flatMap { pickDashUrl($0) } ?? ""
-                oldDash = aUrl.isEmpty ? vUrl : "dash:\(vUrl)|\(aUrl)"
-                videoUrl = vUrl
-                audioUrl = aUrl
-                backups.append(oldDash)
-            }
-            if videoUrl.isEmpty && !durlUrl.isEmpty {
-                videoUrl = durlUrl
-                audioUrl = ""
-            }
-            if !durlUrl.isEmpty && durlUrl != videoUrl {
-                backups.append(durlUrl)
-            }
-            for item in durlObj?.jarrAny("backup_url") ?? [] {
-                if let u = item as? String, !u.isEmpty, !backups.contains(u), backups.count < 5 {
-                    backups.append(u)
+            let aUrl = pickDashAudioTrack(dashTracks(dash, "audio")).flatMap { pickDashUrl($0) } ?? ""
+            dashMain = aUrl.isEmpty ? vUrl : "dash:\(vUrl)|\(aUrl)"
+            var vAlts: [String] = []
+            for key in ["backupUrl", "backup_url"] {
+                for item in vTrack.jarrAny(key) {
+                    if let s = item as? String, !s.isEmpty { vAlts.append(s) }
                 }
             }
-            if videoUrl.isEmpty {
-                let msg = dashJ?.jstr("message") ?? durlJ?.jstr("message") ?? ""
-                throw AppError(msg.isEmpty ? "获取播放地址失败，可能被风控，请稍后重试" : msg)
+            for alt in vAlts.prefix(3) {
+                dashBackups.append(aUrl.isEmpty ? alt : "dash:\(alt)|\(aUrl)")
             }
+        }
+
+        // durl 候选：正式 CDN 优先，PCDN/边缘节点排后面
+        var durlCands: [String] = []
+        if let obj = durlData?.jarr("durl").first {
+            let u = obj.jstr("url")
+            if !u.isEmpty { durlCands.append(u) }
+            for item in obj.jarrAny("backup_url") {
+                if let s = item as? String, !s.isEmpty, !durlCands.contains(s) { durlCands.append(s) }
+            }
+        }
+        let orderedDurl = durlCands.filter { !isEdgeNode($0) } + durlCands.filter { isEdgeNode($0) }
+
+        var videoUrl = ""
+        var audioUrl = ""
+        var backups: [String] = []
+        var metaData: JSON? = durlData ?? wbiData
+
+        if let first = orderedDurl.first {
+            videoUrl = first
+            audioUrl = ""
+            for alt in orderedDurl.dropFirst().prefix(3) { backups.append(alt) }
+            if !dashMain.isEmpty { backups.append(dashMain) }
+            backups.append(contentsOf: dashBackups)
+        } else if !dashMain.isEmpty {
+            // 只有 DASH 的视频（部分新视频 / 互动视频）才退回分离音视频流
+            let body = dashMain.hasPrefix("dash:") ? String(dashMain.dropFirst(5)) : dashMain
+            let parts = body.split(separator: "|", maxSplits: 1).map(String.init)
+            videoUrl = parts.first ?? ""
+            audioUrl = parts.count > 1 ? parts[1] : ""
+            backups.append(dashMain)
+            backups.append(contentsOf: dashBackups)
+            metaData = wbiData
+        }
+
+        if videoUrl.isEmpty {
+            throw AppError(failMsg.isEmpty ? "获取播放地址失败，可能被风控，请稍后重试" : failMsg)
         }
 
         func qualityList(_ src: JSON?) -> [Int] {
@@ -540,17 +662,16 @@ final class BiliApi {
             guard let src = src else { return [] }
             return src.jarrAny("accept_description").compactMap { $0 as? String }
         }
-        var aq = qualityList(wbiData)
-        if aq.isEmpty { aq = qualityList(wbiDash) }
-        var ad = descList(wbiData)
-        if ad.isEmpty { ad = descList(wbiDash) }
+        var aq = qualityList(metaData)
+        if aq.isEmpty { aq = qualityList(wbiData) }
+        var ad = descList(metaData)
+        if ad.isEmpty { ad = descList(wbiData) }
 
-        let dashSrc = (!audioUrl.isEmpty && !videoUrl.isEmpty) ? "dash:\(videoUrl)|\(audioUrl)" : ""
         return StreamInfo(
             videoUrl: videoUrl,
             audioUrl: audioUrl,
             backups: Array(backups.prefix(6)),
-            dashSrc: dashSrc,
+            dashSrc: audioUrl.isEmpty ? dashMain : "",
             acceptQuality: aq,
             acceptDesc: ad
         )

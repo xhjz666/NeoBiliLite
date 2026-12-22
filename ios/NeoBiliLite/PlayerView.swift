@@ -76,23 +76,32 @@ final class PlayerEngine: ObservableObject {
             guard parts.count > 1, let aURL = URL(string: parts[1]) else {
                 return vAsset
             }
+            // v3.6.2：DASH 分离音视频只在 durl 不可用时才走；合成失败一律退回纯视频轨，
+            // 绝不让「合成失败」变成黑屏。
             let aAsset = AVURLAsset(url: aURL, options: options)
-            let vTracks = try await vAsset.loadTracks(withMediaType: .video)
-            let aTracks = try await aAsset.loadTracks(withMediaType: .audio)
-            guard let vTrack = vTracks.first, let aTrack = aTracks.first else {
+            guard let vTracks = try? await vAsset.loadTracks(withMediaType: .video),
+                  let aTracks = try? await aAsset.loadTracks(withMediaType: .audio),
+                  let vTrack = vTracks.first, let aTrack = aTracks.first,
+                  let vDur = try? await vAsset.load(.duration),
+                  let aDur = try? await aAsset.load(.duration),
+                  vDur.isValid, !vDur.isIndefinite, CMTimeGetSeconds(vDur) > 0
+            else {
                 return vAsset
             }
-            let vDur = try await vAsset.load(.duration)
-            let aDur = try await aAsset.load(.duration)
             let comp = AVMutableComposition()
-            if let cv = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) {
+            guard let cv = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+                  let ca = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+            else {
+                return vAsset
+            }
+            do {
                 try cv.insertTimeRange(CMTimeRange(start: .zero, duration: vDur), of: vTrack, at: .zero)
-            }
-            if let ca = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
-                let ad = CMTimeCompare(aDur, vDur) <= 0 ? aDur : vDur
+                let ad = (aDur.isValid && !aDur.isIndefinite && CMTimeCompare(aDur, vDur) <= 0) ? aDur : vDur
                 try ca.insertTimeRange(CMTimeRange(start: .zero, duration: ad), of: aTrack, at: .zero)
+                return comp
+            } catch {
+                return vAsset
             }
-            return comp
         }
         guard let url = URL(string: spec) else { throw AppError("播放地址无效") }
         let options: [String: Any] = ["AVURLAssetHTTPHeaderFieldsKey": headers()]
@@ -751,8 +760,17 @@ struct PlayerView: View {
         await loadStream(start: begin)
         Task { await loadDanmaku() }
         Task {
-            let rel = await app.bili.related(bvid: video.bvid)
-            playlist = rel.filter { $0.bvid != video.bvid }
+            // v3.6.2：连播列表优先用本地订阅库里同一 UP 主的视频（学习场景），
+            // 没有订阅记录时才退回「相关推荐」，避免一点进去全是推荐。
+            let sameUp = SubscriptionStore.loadVideos()
+                .filter { $0.upId == activeVideo.upId && $0.bvid != activeVideo.bvid }
+                .sorted { $0.pubdate > $1.pubdate }
+            if !sameUp.isEmpty {
+                playlist = Array(sameUp.prefix(40))
+            } else {
+                let rel = await app.bili.related(bvid: activeVideo.bvid)
+                playlist = rel.filter { $0.bvid != activeVideo.bvid }
+            }
         }
     }
 

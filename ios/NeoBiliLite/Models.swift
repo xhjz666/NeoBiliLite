@@ -102,7 +102,7 @@ func extractBvid(_ text: String) -> String {
     return ""
 }
 
-struct Video: Identifiable, Hashable {
+struct Video: Identifiable, Hashable, Codable {
     let id: Int64
     let bvid: String
     var cid: Int64

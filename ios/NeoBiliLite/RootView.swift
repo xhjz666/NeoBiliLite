@@ -63,7 +63,7 @@ struct RootView: View {
             Group {
                 switch tab {
                 case 0:
-                    HomeView(onPlay: { video in playback = PlaybackRequest(video: video) })
+                    HomeView(onPlay: { video in playback = PlaybackRequest(video: video) }, bili: app.bili)
                 case 1:
                     ScreenshotsView(onPlayAt: { video, sec in
                         playback = PlaybackRequest(video: video, startSec: sec)
