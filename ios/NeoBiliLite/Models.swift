@@ -306,6 +306,17 @@ struct LearnNote: Codable, Identifiable {
     var keyPoints: [String] = []
     var quiz: [QuizQuestion] = []
 
+    // v3.6.2：结构化笔记（BiliLearn-AI 契约，与 Android 一致）
+    var summary: String = ""
+    var chapters: [LearnChapter] = []
+    var examPoints: [String] = []
+    var mindmap: [String] = []
+    var quizzes: [LearnQuizItem] = []
+    var review: LearnReview?
+    var words: [LearnWord] = []
+    var pronunciations: [LearnPronunciation] = []
+    var dictation: [LearnDictation] = []
+
     init(
         id: String = UUID().uuidString,
         title: String,
@@ -318,7 +329,16 @@ struct LearnNote: Codable, Identifiable {
         updatedAt: Date = Date(),
         markdown: String,
         keyPoints: [String] = [],
-        quiz: [QuizQuestion] = []
+        quiz: [QuizQuestion] = [],
+        summary: String = "",
+        chapters: [LearnChapter] = [],
+        examPoints: [String] = [],
+        mindmap: [String] = [],
+        quizzes: [LearnQuizItem] = [],
+        review: LearnReview? = nil,
+        words: [LearnWord] = [],
+        pronunciations: [LearnPronunciation] = [],
+        dictation: [LearnDictation] = []
     ) {
         self.id = id
         self.title = title
@@ -332,11 +352,22 @@ struct LearnNote: Codable, Identifiable {
         self.markdown = markdown
         self.keyPoints = keyPoints
         self.quiz = quiz
+        self.summary = summary
+        self.chapters = chapters
+        self.examPoints = examPoints
+        self.mindmap = mindmap
+        self.quizzes = quizzes
+        self.review = review
+        self.words = words
+        self.pronunciations = pronunciations
+        self.dictation = dictation
     }
 
     enum CodingKeys: String, CodingKey {
         case id, title, sourceTitle, bvid, cid, subject, status
         case createdAt, updatedAt, markdown, keyPoints, quiz
+        case summary, chapters, examPoints, mindmap, quizzes, review
+        case words, pronunciations, dictation
     }
 
     init(from decoder: Decoder) throws {
@@ -353,7 +384,170 @@ struct LearnNote: Codable, Identifiable {
         markdown = try c.decodeIfPresent(String.self, forKey: .markdown) ?? ""
         keyPoints = try c.decodeIfPresent([String].self, forKey: .keyPoints) ?? []
         quiz = try c.decodeIfPresent([QuizQuestion].self, forKey: .quiz) ?? []
+        summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        chapters = try c.decodeIfPresent([LearnChapter].self, forKey: .chapters) ?? []
+        examPoints = try c.decodeIfPresent([String].self, forKey: .examPoints) ?? []
+        mindmap = try c.decodeIfPresent([String].self, forKey: .mindmap) ?? []
+        quizzes = try c.decodeIfPresent([LearnQuizItem].self, forKey: .quizzes) ?? []
+        review = try c.decodeIfPresent(LearnReview.self, forKey: .review)
+        words = try c.decodeIfPresent([LearnWord].self, forKey: .words) ?? []
+        pronunciations = try c.decodeIfPresent([LearnPronunciation].self, forKey: .pronunciations) ?? []
+        dictation = try c.decodeIfPresent([LearnDictation].self, forKey: .dictation) ?? []
     }
+
+    /// 是否结构化笔记（有章节）；旧版 markdown 笔记走兼容渲染。
+    var isStructured: Bool { !chapters.isEmpty }
+}
+
+// MARK: - 结构化笔记模型（BiliLearn-AI 契约）
+
+/// HH:MM:SS / MM:SS → 秒；非法返回 0。
+func parseHms(_ s: String) -> Double {
+    let parts = s.split(separator: ":").compactMap { Double($0) }
+    if parts.count == 3 { return parts[0] * 3600 + parts[1] * 60 + parts[2] }
+    if parts.count == 2 { return parts[0] * 60 + parts[1] }
+    return parts.first ?? 0
+}
+
+struct LearnBlock: Codable, Hashable {
+    var type: String = "text"      // text/formula/steps/list/code/table/quote/heading
+    var content: String = ""
+    var items: [String] = []
+    var ordered: Bool = false
+    var language: String = ""
+    var headers: [String] = []
+    var rows: [[String]] = []
+}
+
+struct LearnSection: Codable, Hashable, Identifiable {
+    var type: String = "concept"
+    var heading: String = ""
+    var timeStamp: String = ""
+    var important: Bool = false
+    var blocks: [LearnBlock] = []
+    var id: String { heading + "|" + timeStamp }
+    var timeSec: Double { parseHms(timeStamp) }
+}
+
+struct LearnChapter: Codable, Hashable, Identifiable {
+    var title: String = ""
+    var timeStamp: String = ""
+    var intro: String = ""
+    var sections: [LearnSection] = []
+    var summary: String = ""
+    var keyPoints: [String] = []
+    var id: String { title + "|" + timeStamp }
+    var timeSec: Double { parseHms(timeStamp) }
+}
+
+struct LearnQuizItem: Codable, Hashable, Identifiable {
+    var no: Int = 0
+    var difficulty: String = "basic"   // basic/medium/advanced
+    var type: String = "single"        // single/judge/fill/calc
+    var stem: String = ""
+    var options: [String] = []
+    var answer: String = ""
+    var explanation: String = ""
+    var knowledgePoint: String = ""
+    var timeStamp: String = ""
+    var userAnswer: String = ""
+    var correct: Bool?
+    var feedback: String = ""
+    var id: String { "\(no)|\(stem.prefix(32))" }
+    var timeSec: Double { parseHms(timeStamp) }
+    var tierLabel: String {
+        switch difficulty {
+        case "basic": return "基础"
+        case "medium": return "中档"
+        case "advanced": return "拔高"
+        default: return difficulty
+        }
+    }
+    var typeLabel: String {
+        switch type {
+        case "single": return "单选"
+        case "judge": return "判断"
+        case "fill": return "填空"
+        case "calc": return "计算"
+        default: return type
+        }
+    }
+}
+
+struct LearnWeakPoint: Codable, Hashable, Identifiable {
+    var point: String = ""
+    var reason: String = ""
+    var priority: String = "medium"
+    var replayTimestamps: [String] = []
+    var suggestion: String = ""
+    var id: String { point }
+}
+
+struct LearnReview: Codable, Hashable {
+    var summary: String = ""
+    var weakPoints: [LearnWeakPoint] = []
+    var generatedAt: Double = 0
+}
+
+struct LearnWord: Codable, Hashable, Identifiable {
+    var word: String = ""
+    var phonetic: String = ""
+    var meaning: String = ""
+    var sentence: String = ""
+    var timeStamp: String = ""
+    var id: String { word + timeStamp }
+    var timeSec: Double { parseHms(timeStamp) }
+}
+
+struct LearnPronunciation: Codable, Hashable, Identifiable {
+    var phenomenon: String = ""
+    var sentence: String = ""
+    var timeStamp: String = ""
+    var id: String { phenomenon + sentence.prefix(16) }
+}
+
+struct LearnDictation: Codable, Hashable, Identifiable {
+    var sentence: String = ""
+    var blanks: [String] = []
+    var answers: [String] = []
+    var translation: String = ""
+    var hint: String = ""
+    var timeStamp: String = ""
+    var id: String { sentence.prefix(24) + timeStamp }
+    var timeSec: Double { parseHms(timeStamp) }
+}
+
+struct LearnWrongRecord: Codable, Hashable, Identifiable {
+    var bvid: String = ""
+    var videoTitle: String = ""
+    var quiz: LearnQuizItem
+    var wrongAt: Double = Date().timeIntervalSince1970
+    var id: String { bvid + "|\(quiz.no)|\(Int(wrongAt))" }
+}
+
+/// 全局错题本（跨笔记）。
+enum WrongBookStore {
+    private static var url: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("learn_wrong_book.json")
+    }
+    static func load() -> [LearnWrongRecord] {
+        guard let data = try? Data(contentsOf: url),
+              let list = try? JSONDecoder().decode([LearnWrongRecord].self, from: data)
+        else { return [] }
+        return list
+    }
+    static func save(_ list: [LearnWrongRecord]) {
+        if let data = try? JSONEncoder().encode(list) { try? data.write(to: url, options: .atomic) }
+    }
+    static func add(_ rec: LearnWrongRecord) {
+        var list = load()
+        list.removeAll { $0.bvid == rec.bvid && $0.quiz.stem == rec.quiz.stem }
+        list.insert(rec, at: 0)
+        if list.count > 200 { list = Array(list.prefix(200)) }
+        save(list)
+    }
+    static func removeAll() { save([]) }
 }
 
 struct LearnSubjectOption: Identifiable, Hashable {

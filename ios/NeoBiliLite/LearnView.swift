@@ -130,8 +130,18 @@ struct LearnView: View {
             if SessionStore.shared.isLoggedIn { await app.bili.ensureBuvid() }
         }
         .fullScreenCover(item: $openedNote, onDismiss: { reload() }) { note in
-            LearnNoteDetailView(note: note, onPlayAt: onPlayAt)
+            // v3.6.2：结构化笔记走六大分区详情；旧版 markdown 笔记走兼容详情。
+            if note.isStructured {
+                LearnStructuredDetailView(
+                    note: note,
+                    onPlayAt: onPlayAt,
+                    onClose: { openedNote = nil }
+                )
                 .environmentObject(app)
+            } else {
+                LearnNoteDetailView(note: note, onPlayAt: onPlayAt)
+                    .environmentObject(app)
+            }
         }
         .fullScreenCover(isPresented: $showLibrary) {
             LearnLibraryView(
@@ -355,9 +365,12 @@ struct LearnView: View {
 
     private func noteMeta(_ n: LearnNote) -> String {
         var parts: [String] = [LearnSubjects.label(n.subject)]
-        let chapters = n.markdown.components(separatedBy: "\n").filter { $0.hasPrefix("## ") }.count
+        let chapters = n.isStructured
+            ? n.chapters.count
+            : n.markdown.components(separatedBy: "\n").filter { $0.hasPrefix("## ") }.count
         if chapters > 0 { parts.append("\(chapters) 章") }
-        if !n.quiz.isEmpty { parts.append("\(n.quiz.count) 题") }
+        let quizCount = n.isStructured ? n.quizzes.count : n.quiz.count
+        if quizCount > 0 { parts.append("\(quizCount) 题") }
         parts.append(LearnSubjects.statusLabel(n.status))
         return parts.joined(separator: " · ")
     }
@@ -418,67 +431,27 @@ struct LearnView: View {
             if SessionStore.shared.backendToken.isEmpty {
                 _ = await app.backend.ensureRegistered()
             }
-            progress = 0.22
-            stage = "AI 正在整理教材精编笔记…"
+            progress = 0.2
             let subjectId = pickedSubject == "general"
                 ? LearnSubjects.detect(video.title + " " + video.desc)
                 : pickedSubject
-            let notePayload: [JSON] = [
-                ["role": "system", "content": LearnPrompts.system],
-                ["role": "user", "content": LearnPrompts.notePrompt(title: video.title, transcript: material, subject: subjectId)]
-            ]
-            var thinkLen = 0
-            var outLen = 0
-            let reply = try await app.backend.aiChatStream(
-                feature: "summary",
-                messages: notePayload,
-                modelId: nil,
-                cacheKey: "learn-\(bvid)-\(pageCid)",
-                onThinking: { delta in
-                    thinkLen += delta.count
-                    stage = "AI 正在思考 · \(thinkLen) 字"
-                    progress = min(0.62, 0.22 + Double(thinkLen) / 30000.0 * 0.4)
-                },
-                onDelta: { delta in
-                    outLen += delta.count
-                    stage = "AI 正在输出笔记…"
-                    progress = min(0.84, 0.44 + Double(outLen) / 12000.0 * 0.4)
-                }
-            )
-            let markdown = reply.trimmingCharacters(in: .whitespacesAndNewlines)
-            if markdown.isEmpty { throw AppError("AI 没有生成笔记，请重试") }
-            progress = 0.88
-            stage = "正在生成自测题…"
-            let quizPayload: [JSON] = [
-                ["role": "system", "content": LearnPrompts.system],
-                ["role": "user", "content": LearnPrompts.quizPrompt(noteMarkdown: markdown)]
-            ]
-            var questions: [QuizQuestion] = []
-            if let quizReply = try? await app.backend.aiChatStream(
-                feature: "quiz",
-                messages: quizPayload,
-                modelId: nil,
-                cacheKey: nil,
-                onThinking: { _ in },
-                onDelta: { _ in }
-            ) {
-                questions = parseQuizJSON(quizReply)
-            }
-            let noteTitle = extractTitle(markdown, fallback: video.title)
-            let now = Date()
-            let note = LearnNote(
-                title: noteTitle,
-                sourceTitle: video.title,
+            // v3.6.2：改用与 Android 一致的 map-reduce 结构化管线
+            // （分段小节 → 汇总章节 + 考点 + 脑图 → 阶梯自测；英语课自动补词汇/听写）。
+            let gen = LearnGenerator(backend: app.backend)
+            var note = try await gen.generateNote(
                 bvid: bvid,
                 cid: pageCid,
+                title: video.title,
                 subject: subjectId,
-                status: "unread",
-                createdAt: now,
-                updatedAt: now,
-                markdown: markdown,
-                keyPoints: extractKeyPoints(markdown),
-                quiz: questions
+                transcript: material,
+                onStage: { s in stage = s },
+                onProgress: { p in progress = p }
             )
+            note.keyPoints = note.examPoints
+            do {
+                let list = try await gen.generateQuiz(note: note) { s in stage = s }
+                note.quizzes = list
+            } catch { }
             NoteStore.add(note)
             reload()
             query = ""
