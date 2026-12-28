@@ -452,7 +452,10 @@ struct ProfileView: View {
 
     private func checkUpdate() async {
         do {
-            let j = try await app.backend.updateCheck(vc: 40, platform: "ios")
+            // v3.6.3: 用 App 自己的 build 号（Info.plist 的 CFBundleVersion）去比，
+            // 旧版写死 40，装了新版还会一直提示「发现新版本」。
+            let vc = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+            let j = try await app.backend.updateCheck(vc: vc, platform: "ios")
             if j.jbool("update") {
                 let latest = j.jobj("latest") ?? [:]
                 let name = latest.jstr("name")

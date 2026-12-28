@@ -152,11 +152,11 @@ async function render() {
     const nxt = d.next || {};
     REL_NEXT = { android: nxt.android || 1, ios: nxt.ios || 1 };
     el.innerHTML = '<div class="card"><h2>\u53D1\u5E03\u65B0\u7248\u672C</h2>' +
-      '<p class="dim">versionCode \u4E0D\u9700\u8981\u624B\u586B\uFF0C\u53D1\u5E03\u65F6\u6309\u5E73\u53F0\u81EA\u52A8\u5206\u914D\u4E0B\u4E00\u4E2A\u53F7\u3002<b>\u6B63\u5F0F\u901A\u9053</b>\u63A8\u7ED9\u6240\u6709\u7528\u6237\uFF1B<b>\u5185\u6D4B\u901A\u9053</b>\u53EA\u63A8\u7ED9\u5728 App \u91CC\u5F00\u4E86\u300C\u6210\u4E3A\u5185\u6D4B\u7528\u6237\u300D\u7684\u4EBA\uFF08\u4ED6\u4EEC\u540C\u65F6\u4E5F\u80FD\u770B\u5230\u6B63\u5F0F\u7248\uFF09\u3002</p>' +
+      '<p class="dim">versionCode \u5DF2\u6309\u5E73\u53F0\u81EA\u52A8\u5206\u914D\uFF08\u5F53\u524D\u6700\u5927\u53F7+1\uFF09\uFF0C\u4E00\u822C\u4E0D\u7528\u624B\u586B\uFF1B\u5982\u679C\u4F60\u7684\u5B89\u88C5\u5305\u5B9E\u9645 versionCode \u66F4\u9AD8\uFF08\u5386\u53F2\u7248\u672C\u6CA1\u5168\u90E8\u5165\u5E93\u65F6\uFF09\uFF0C\u8BF7\u624B\u52A8\u6539\u6210\u5305\u91CC\u7684\u90A3\u4E2A\u53F7\uFF0C\u5426\u5219\u7528\u6237\u6536\u4E0D\u5230\u66F4\u65B0\u3002<b>\u6B63\u5F0F\u901A\u9053</b>\u63A8\u7ED9\u6240\u6709\u7528\u6237\uFF1B<b>\u5185\u6D4B\u901A\u9053</b>\u53EA\u63A8\u7ED9\u5728 App \u91CC\u5F00\u4E86\u300C\u6210\u4E3A\u5185\u6D4B\u7528\u6237\u300D\u7684\u4EBA\uFF08\u4ED6\u4EEC\u540C\u65F6\u4E5F\u80FD\u770B\u5230\u6B63\u5F0F\u7248\uFF09\u3002</p>' +
       '<div class="row"><div><label>\u5E73\u53F0</label><select id="r_platform" onchange="onRelPlatform()"><option value="android">Android</option><option value="ios">iOS</option></select></div>' +
       '<div><label>\u901A\u9053</label><select id="r_channel"><option value="stable">\u6B63\u5F0F\uFF08\u6240\u6709\u7528\u6237\uFF09</option><option value="beta">\u5185\u6D4B beta\uFF08\u4EC5\u5185\u6D4B\u7528\u6237\uFF09</option></select></div>' +
       '<div><label>\u7248\u672C\u540D</label><input id="r_name" placeholder="v3.7.0"></div></div>' +
-      '<div class="row"><div><label>versionCode\uFF08\u81EA\u52A8\u5206\u914D\uFF0C\u4E0D\u7528\u586B\uFF09</label><input id="r_vc" type="number" readonly style="opacity:.6"></div>' +
+      '<div class="row"><div><label>versionCode\uFF08\u5DF2\u81EA\u52A8\u5206\u914D\uFF0C\u4E00\u822C\u4E0D\u7528\u6539\uFF09</label><input id="r_vc" type="number"></div>' +
       '<div><label>\u6700\u4F4E\u652F\u6301 versionCode</label><input id="r_min" type="number" value="1"></div></div>' +
       '<label>\u66F4\u65B0\u65E5\u5FD7\uFF08App \u5185\u5C55\u793A\uFF09</label><textarea id="r_notes" rows="4" placeholder="1. \u4FEE\u590D\u89C6\u9891\u65E0\u6CD5\u64AD\u653E\u95EE\u9898&#10;2. \u65B0\u589E\u6DB2\u6001\u73BB\u7483\u754C\u9762&#10;3. ..."></textarea>' +
       '<label>\u5B89\u88C5\u5308\u6587\u4EF6\uFF08Android \u4F20 .apk\uFF0CiOS \u4F20 .ipa\uFF09</label><input id="r_apk" type="file" accept=".apk,.ipa">' +
@@ -255,8 +255,10 @@ function onRelPlatform() {
 async function publish() {
   const platform = $('#r_platform').value;
   const channel = $('#r_channel').value;
-  const vc = Number($('#r_vc').value);
-  if (!vc || !Number.isInteger(vc)) return toast('\u672A\u80FD\u5206\u914D versionCode\uFF0C\u8BF7\u5237\u65B0\u9875\u9762\u91CD\u8BD5');
+  const vcRaw = String($('#r_vc').value || '').trim();
+  const vc = vcRaw === '' ? 0 : Number(vcRaw);
+  if (vcRaw !== '' && (!Number.isInteger(vc) || vc <= 0)) return toast('versionCode \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF0C\u6216\u7559\u7A7A\u81EA\u52A8\u5206\u914D');
+  if (!vc) return toast('\u672A\u80FD\u5206\u914D versionCode\uFF0C\u8BF7\u5237\u65B0\u9875\u9762\u91CD\u8BD5');
   const file = $('#r_apk').files[0];
   let chunks = 0, size = 0, fileName = '';
   const CH = 10 * 1024 * 1024;
