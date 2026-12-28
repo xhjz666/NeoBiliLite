@@ -111,7 +111,10 @@ async function render() {
     el.innerHTML = '<div class="card"><h2>\u6982\u89C8</h2><div class="grid2">' +
       '<div><label>\u6CE8\u518C\u7528\u6237</label><h2>' + d.users + '</h2></div>' +
       '<div><label>\u79EF\u5206\u603B\u4F59\u989D</label><h2>' + d.totalCredits + '</h2></div>' +
-      '<div><label>\u6700\u65B0\u7248\u672C</label><h2>v' + (d.latestRelease || '\u2014') + '</h2></div></div></div>' +
+      '<div><label>\u6700\u65B0\u7248\u672C\uFF08Android \u6B63\u5F0F\uFF09</label><h2>v' + (d.latestRelease || '\u2014') + '</h2></div>' +
+      '<div><label>\u5185\u6D4B\u7528\u6237</label><h2>' + (d.betaUsers || 0) + '</h2></div>' +
+      '<div><label>Android \u6B63\u5F0F / \u5185\u6D4B</label><h2>' + ((d.latest || {})['android:stable'] || '\u2014') + ' / ' + ((d.latest || {})['android:beta'] || '\u2014') + '</h2></div>' +
+      '<div><label>iOS \u6B63\u5F0F / \u5185\u6D4B</label><h2>' + ((d.latest || {})['ios:stable'] || '\u2014') + ' / ' + ((d.latest || {})['ios:beta'] || '\u2014') + '</h2></div></div></div>' +
       '<div class="card"><h2>\u5FEB\u901F\u4E0A\u624B</h2><p class="dim">1.\u300CAI \u6A21\u578B\u300D\u91CC\u6DFB\u52A0\u6A21\u578B\uFF08\u540D\u79F0 / Base URL / \u6A21\u578B\u540D / \u79EF\u5206\u500D\u7387\uFF09<br>2.\u300CAPI Key\u300D\u7ED9\u6A21\u578B\u6302 Key\u2014\u2014\u540C\u4E00\u6A21\u578B\u53EF\u586B\u591A\u4E2A Key\uFF0C\u6BCF\u4E2A Key \u586B\u89E6\u53D1\u6982\u7387\uFF08%\uFF09\uFF0C\u6309\u6982\u7387\u968F\u673A\u62BD\u4E00\u4E2A\u7528<br>3.\u300C\u529F\u80FD\u9ED8\u8BA4\u300D\u8BBE\u7F6E\u603B\u7ED3/\u95EE\u7B54\u7B49\u5404\u573A\u666F\u9ED8\u8BA4\u6A21\u578B<br>4.\u300C\u7248\u672C\u53D1\u5E03\u300D\u4E0A\u4F20 APK \u5199\u66F4\u65B0\u65E5\u5FD7<br>5. App \u7AEF\u7528\u6237\u53EF\u81EA\u9009\u6A21\u578B\uFF1B\u4F60\u6539\u9ED8\u8BA4\u53EA\u5F71\u54CD\u672A\u81EA\u9009\u7684\u7528\u6237\uFF08\u6A21\u578B\u4E0B\u67B6\u9664\u5916\uFF09</p></div>';
   }
   if (tab === 'models') {
@@ -139,28 +142,36 @@ async function render() {
   }
   if (tab === 'feats') {
     const [fd, md] = await Promise.all([api('/api/admin/features'), api('/api/admin/models')]);
-    const feats = ['summary', 'ask', 'asr', 'translate', 'quiz'];
-    el.innerHTML = '<div class="card"><h2>\u5404\u529F\u80FD\u9ED8\u8BA4\u6A21\u578B</h2><p class="dim">\u7528\u6237\u5728 App \u91CC\u81EA\u9009\u4E86\u6A21\u578B\u7684\u573A\u666F\u4E0D\u53D7\u6B64\u8BBE\u7F6E\u5F71\u54CD\uFF08\u9664\u975E\u6240\u9009\u6A21\u578B\u88AB\u4E0B\u67B6\uFF09\u3002summary=\u89C6\u9891\u603B\u7ED3 ask=\u8FFD\u95EE asr=\u8BED\u97F3\u8BC6\u522B</p>' +
+    const feats = ['summary', 'learn', 'ask', 'asr', 'translate', 'quiz'];
+    el.innerHTML = '<div class="card"><h2>\u5404\u529F\u80FD\u9ED8\u8BA4\u6A21\u578B</h2><p class="dim">\u7528\u6237\u5728 App \u91CC\u81EA\u9009\u4E86\u6A21\u578B\u7684\u573A\u666F\u4E0D\u53D7\u6B64\u8BBE\u7F6E\u5F71\u54CD\uFF08\u9664\u975E\u6240\u9009\u6A21\u578B\u88AB\u4E0B\u67B6\uFF09\u3002summary=\u89C6\u9891\u603B\u7ED3 learn=BiliLearn \u7B14\u8BB0\u751F\u6210 ask=\u8FFD\u95EE asr=\u8BED\u97F3\u8BC6\u522B</p>' +
       feats.map(f => { const cur = (fd.items.find(x => x.feature === f) || {}).defaultModelId || ''; return '<h3>' + f + '</h3><select id="f_' + f + '">' + md.items.map(m => '<option value="' + m.id + '"' + (m.id === cur ? ' selected' : '') + '>' + m.name + '</option>').join('') + '</select>'; }).join('') +
       '<br><button class="act" onclick="saveFeats()">\u4FDD\u5B58\u9ED8\u8BA4\u6A21\u578B</button></div>';
   }
   if (tab === 'rel') {
     const d = await api('/api/admin/releases');
+    const nxt = d.next || {};
+    REL_NEXT = { android: nxt.android || 1, ios: nxt.ios || 1 };
     el.innerHTML = '<div class="card"><h2>\u53D1\u5E03\u65B0\u7248\u672C</h2>' +
-      '<div class="row"><div><label>\u7248\u672C\u53F7 versionCode\uFF08\u6574\u6570\uFF09</label><input id="r_vc" type="number" placeholder="36"></div><div><label>\u7248\u672C\u540D</label><input id="r_name" placeholder="v1.2.0"></div></div>' +
+      '<p class="dim">versionCode \u4E0D\u9700\u8981\u624B\u586B\uFF0C\u53D1\u5E03\u65F6\u6309\u5E73\u53F0\u81EA\u52A8\u5206\u914D\u4E0B\u4E00\u4E2A\u53F7\u3002<b>\u6B63\u5F0F\u901A\u9053</b>\u63A8\u7ED9\u6240\u6709\u7528\u6237\uFF1B<b>\u5185\u6D4B\u901A\u9053</b>\u53EA\u63A8\u7ED9\u5728 App \u91CC\u5F00\u4E86\u300C\u6210\u4E3A\u5185\u6D4B\u7528\u6237\u300D\u7684\u4EBA\uFF08\u4ED6\u4EEC\u540C\u65F6\u4E5F\u80FD\u770B\u5230\u6B63\u5F0F\u7248\uFF09\u3002</p>' +
+      '<div class="row"><div><label>\u5E73\u53F0</label><select id="r_platform" onchange="onRelPlatform()"><option value="android">Android</option><option value="ios">iOS</option></select></div>' +
+      '<div><label>\u901A\u9053</label><select id="r_channel"><option value="stable">\u6B63\u5F0F\uFF08\u6240\u6709\u7528\u6237\uFF09</option><option value="beta">\u5185\u6D4B beta\uFF08\u4EC5\u5185\u6D4B\u7528\u6237\uFF09</option></select></div>' +
+      '<div><label>\u7248\u672C\u540D</label><input id="r_name" placeholder="v3.7.0"></div></div>' +
+      '<div class="row"><div><label>versionCode\uFF08\u81EA\u52A8\u5206\u914D\uFF0C\u4E0D\u7528\u586B\uFF09</label><input id="r_vc" type="number" readonly style="opacity:.6"></div>' +
+      '<div><label>\u6700\u4F4E\u652F\u6301 versionCode</label><input id="r_min" type="number" value="1"></div></div>' +
       '<label>\u66F4\u65B0\u65E5\u5FD7\uFF08App \u5185\u5C55\u793A\uFF09</label><textarea id="r_notes" rows="4" placeholder="1. \u4FEE\u590D\u89C6\u9891\u65E0\u6CD5\u64AD\u653E\u95EE\u9898&#10;2. \u65B0\u589E\u6DB2\u6001\u73BB\u7483\u754C\u9762&#10;3. ..."></textarea>' +
-      '<div class="row"><div><label>APK \u6587\u4EF6</label><input id="r_apk" type="file" accept=".apk"></div><div><label>\u6700\u4F4E\u652F\u6301 versionCode</label><input id="r_min" type="number" value="1"></div></div>' +
-      '<button class="act" onclick="publish()">\u53D1\u5E03\uFF08\u4E0A\u4F20 APK \u540E\u81EA\u52A8\u7F6E\u4E3A\u6700\u65B0\u7248\uFF09</button><span id="r_prog" class="dim"></span></div>' +
-      '<div class="card"><h2>\u5386\u53F2\u7248\u672C</h2><table><tr><th>vCode</th><th>\u7248\u672C\u540D</th><th>\u66F4\u65B0\u65E5\u5FD7</th><th>\u5927\u5C0F</th><th></th></tr>' +
-      d.items.map(x => '<tr><td>' + x.vc + '</td><td>' + x.name + '</td><td class="dim">' + String(x.notes || '').slice(0, 60) + '</td><td class="dim">' + (x.size ? (x.size / 1048576).toFixed(1) + 'MB' : '\u2014') + '</td><td><button class="mini danger" onclick="delRel(' + x.vc + ')">\u5220\u9664</button></td></tr>').join('') + '</table></div>';
+      '<label>\u5B89\u88C5\u5308\u6587\u4EF6\uFF08Android \u4F20 .apk\uFF0CiOS \u4F20 .ipa\uFF09</label><input id="r_apk" type="file" accept=".apk,.ipa">' +
+      '<button class="act" onclick="publish()">\u53D1\u5E03</button><span id="r_prog" class="dim"></span></div>' +
+      '<div class="card"><h2>\u5386\u53F2\u7248\u672C</h2><table><tr><th>\u5E73\u53F0</th><th>\u901A\u9053</th><th>vCode</th><th>\u7248\u672C\u540D</th><th>\u66F4\u65B0\u65E5\u5FD7</th><th>\u5927\u5C0F</th><th></th></tr>' +
+      (d.items.length ? d.items.map(x => '<tr><td>' + x.platform + '</td><td>' + (x.channel === 'beta' ? '<span class="warn">\u5185\u6D4B</span>' : '<span class="ok">\u6B63\u5F0F</span>') + '</td><td>' + x.vc + '</td><td>' + x.name + '</td><td class="dim">' + String(x.notes || '').slice(0, 60) + '</td><td class="dim">' + (x.size ? (x.size / 1048576).toFixed(1) + 'MB' : '\u2014') + '</td><td><button class="mini danger" onclick="delRel(\'' + x.platform + '\',' + x.vc + ')">\u5220\u9664</button></td></tr>').join('') : '<tr><td colspan="7" class="dim">\u6682\u65E0\u7248\u672C</td></tr>') + '</table></div>';
+    onRelPlatform();
   }
   if (tab === 'users') {
     const d = await api('/api/admin/users');
-    el.innerHTML = '<div class="card"><h2>\u7528\u6237\u79EF\u5206</h2><table><tr><th>\u7528\u6237\u540D</th><th>UID</th><th>档位</th><th>\u79EF\u5206\u4F59\u989D</th><th>\u8FDE\u7EED\u7B7E\u5230</th><th>\u6700\u8FD1\u7B7E\u5230</th><th></th></tr>' +
+    el.innerHTML = '<div class="card"><h2>\u7528\u6237\u79EF\u5206</h2><p class="dim">\u300C\u5185\u6D4B\u300D\u5217\u5C55\u793A\u7528\u6237\u662F\u5426\u5728 App \u91CC\u5F00\u4E86\u5185\u6D4B\u5F00\u5173\uFF0C\u53EF\u5728\u8FD9\u91CC\u76F4\u63A5\u5207\u6362\u3002\u5185\u6D4B\u7528\u6237\u4F1A\u6536\u5230 beta \u901A\u9053\u7684\u66F4\u65B0\u5305\u3002</p><table><tr><th>\u7528\u6237\u540D</th><th>UID</th><th>\u5185\u6D4B</th><th>档位</th><th>\u79EF\u5206\u4F59\u989D</th><th>\u8FDE\u7EED\u7B7E\u5230</th><th>\u6700\u8FD1\u7B7E\u5230</th><th></th></tr>' +
       (d.items.length ? d.items.map(x => '<tr><td>' + (x.name ? '<b>' + x.name + '</b>' : '<span class="dim">' + (x.mid || '\uFF08\u672A\u547D\u540D\uFF09') + '</span>') +
         (x.mid ? ' <span class="dim">B\u7AD9:' + x.mid + '</span>' : '') +
         ' <button class="mini ghost" onclick="nameUser(&quot;' + x.uid + '&quot;)">\u547D\u540D</button></td>' +
-        '<td class="dim">' + x.uid.slice(0, 8) + '\u2026</td><td><select onchange="setTierValue(&quot;' + x.uid + '&quot;, this.value)"><option value="free"' + ((x.tier || 'free') === 'free' ? ' selected' : '') + '>free</option><option value="plus"' + ((x.tier || 'free') === 'plus' ? ' selected' : '') + '>plus</option><option value="pro"' + ((x.tier || 'free') === 'pro' ? ' selected' : '') + '>pro</option></select></td><td>' + x.credits + '</td><td>' + x.streak + '</td><td class="dim">' + (x.lastCheck || '\u2014') + '</td><td><button class="mini ghost" onclick="grantCred(&quot;' + x.uid + '&quot;)">\u53D1/\u6263\u79EF\u5206</button></td></tr>').join('') : '<tr><td colspan="7" class="dim">\u6682\u65E0\u7528\u6237</td></tr>') + '</table></div>';
+        '<td class="dim">' + x.uid.slice(0, 8) + '\u2026</td><td><label style="font-size:12px"><input type="checkbox" style="width:auto"' + (x.beta ? ' checked' : '') + ' onchange="setBetaValue(&quot;' + x.uid + '&quot;, this.checked)"> ' + (x.beta ? '\u5185\u6D4B\u4E2D' : '\u672A\u52A0\u5165') + '</label></td><td><select onchange="setTierValue(&quot;' + x.uid + '&quot;, this.value)"><option value="free"' + ((x.tier || 'free') === 'free' ? ' selected' : '') + '>free</option><option value="plus"' + ((x.tier || 'free') === 'plus' ? ' selected' : '') + '>plus</option><option value="pro"' + ((x.tier || 'free') === 'pro' ? ' selected' : '') + '>pro</option></select></td><td>' + x.credits + '</td><td>' + x.streak + '</td><td class="dim">' + (x.lastCheck || '\u2014') + '</td><td><button class="mini ghost" onclick="grantCred(&quot;' + x.uid + '&quot;)">\u53D1/\u6263\u79EF\u5206</button></td></tr>').join('') : '<tr><td colspan="8" class="dim">\u6682\u65E0\u7528\u6237</td></tr>') + '</table></div>';
   }
   if (tab === 'stor') {
     const [d, rulesRes, filesRes] = await Promise.all([api('/api/admin/storages'), api('/api/admin/dispatch-rules'), api('/api/admin/files').catch(() => ({ items: [] }))]);
@@ -233,44 +244,59 @@ function resetKey() {
 }
 async function delKey(id) { if (confirm('\u786E\u8BA4\u5220\u9664 Key\uFF1F')) { await api('/api/admin/keys?id=' + id, 'DELETE'); toast('\u5DF2\u5220\u9664'); render(); } }
 async function saveFeats() {
-  for (const f of ['summary', 'ask', 'asr', 'translate', 'quiz']) await api('/api/admin/features', 'POST', { feature: f, defaultModelId: $('#f_' + f).value });
+  for (const f of ['summary', 'learn', 'ask', 'asr', 'translate', 'quiz']) await api('/api/admin/features', 'POST', { feature: f, defaultModelId: $('#f_' + f).value });
   toast('\u9ED8\u8BA4\u6A21\u578B\u5DF2\u4FDD\u5B58'); render();
 }
+let REL_NEXT = { android: 1, ios: 1 };
+function onRelPlatform() {
+  const pf = $('#r_platform') ? $('#r_platform').value : 'android';
+  if ($('#r_vc')) $('#r_vc').value = REL_NEXT[pf] || '';
+}
 async function publish() {
-  const vc = Number($('#r_vc').value); if (!vc || !Number.isInteger(vc)) return toast('\u8BF7\u586B\u7248\u672C\u53F7');
+  const platform = $('#r_platform').value;
+  const channel = $('#r_channel').value;
+  const vc = Number($('#r_vc').value);
+  if (!vc || !Number.isInteger(vc)) return toast('\u672A\u80FD\u5206\u914D versionCode\uFF0C\u8BF7\u5237\u65B0\u9875\u9762\u91CD\u8BD5');
   const file = $('#r_apk').files[0];
   let chunks = 0, size = 0, fileName = '';
+  const CH = 10 * 1024 * 1024;
   if (file) {
     fileName = file.name; size = file.size;
     // 每块 10MB：旧版 20MB/块经 base64 后接近 28MB，Worker 内存与 KV 上限都贴边，失败后会产生残留分块
-    const CH = 10 * 1024 * 1024; chunks = Math.ceil(file.size / CH);
+    chunks = Math.ceil(file.size / CH);
   }
   try {
-    // 同版本重发：先删旧版本（连同旧分块 / 冷存对象）再上传，避免旧分块与半截新块混在一起
+    // 同平台同版本重发：先删旧版本（连同旧分块 / 冷存对象）再上传
     const rels = await api('/api/admin/releases');
-    if ((rels.items || []).some(x => Number(x.vc) === vc)) {
-      if (!confirm('\u7248\u672C ' + vc + ' \u5DF2\u5B58\u5728\uFF0C\u91CD\u65B0\u53D1\u5E03\u4F1A\u5220\u9664\u65E7\u7248\u672C\u53CA\u5176\u5206\u5757\uFF0C\u7EE7\u7EED\uFF1F')) return;
-      await api('/api/admin/releases?vc=' + vc, 'DELETE');
+    if ((rels.items || []).some(x => Number(x.vc) === vc && x.platform === platform)) {
+      if (!confirm(platform + ' \u7248\u672C ' + vc + ' \u5DF2\u5B58\u5728\uFF0C\u91CD\u65B0\u53D1\u5E03\u4F1A\u5220\u9664\u65E7\u7248\u672C\u53CA\u5176\u5206\u5757\uFF0C\u7EE7\u7EED\uFF1F')) return;
+      await api('/api/admin/releases?platform=' + platform + '&vc=' + vc, 'DELETE');
     }
     if (file) {
       for (let i = 0; i < chunks; i++) {
         const buf = await file.slice(i * CH, (i + 1) * CH).arrayBuffer();
         let bin = ''; const u8 = new Uint8Array(buf);
         for (let j = 0; j < u8.length; j += 32768) bin += String.fromCharCode.apply(null, u8.subarray(j, j + 32768));
-        await api('/api/admin/apk', 'POST', { vc, index: i, dataB64: btoa(bin) });
+        await api('/api/admin/pkg', 'POST', { platform, vc, index: i, dataB64: btoa(bin) });
         $('#r_prog').textContent = '\u4E0A\u4F20\u4E2D ' + (i + 1) + '/' + chunks;
       }
     }
-    await api('/api/admin/releases', 'POST', { vc, name: $('#r_name').value, notes: $('#r_notes').value, minVc: Number($('#r_min').value), fileName, size, chunks });
-    toast('\u53D1\u5E03\u6210\u529F'); $('#r_prog').textContent = ''; render();
+    await api('/api/admin/releases', 'POST', { platform, channel, vc, name: $('#r_name').value, notes: $('#r_notes').value, minVc: Number($('#r_min').value), fileName, size, chunks });
+    toast('\u53D1\u5E03\u6210\u529F\uFF1A' + platform + ' / ' + (channel === 'beta' ? '\u5185\u6D4B' : '\u6B63\u5F0F') + ' / vCode ' + vc);
+    $('#r_prog').textContent = ''; render();
   } catch (e) {
-    // 上传失败/中断：清掉本次已上传的分块，避免 >10MB 更新包在 KV 里留下孤儿块
-    try { await api('/api/admin/apk?vc=' + vc + '&all=1', 'DELETE'); } catch (_) {}
+    // 上传失败/中断：清掉本次已上传的分块
+    try { await api('/api/admin/pkg?platform=' + platform + '&vc=' + vc + '&all=1', 'DELETE'); } catch (_) {}
     $('#r_prog').textContent = '\u53D1\u5E03\u5931\u8D25\uFF0C\u5DF2\u6E05\u7406\u672C\u6B21\u4E0A\u4F20\u7684\u6B8B\u7559\u5206\u5757';
     toast('\u53D1\u5E03\u5931\u8D25\uFF1A' + ((e && e.message) || '\u7F51\u7EDC\u9519\u8BEF'));
   }
 }
-async function delRel(vc) { if (confirm('\u786E\u8BA4\u5220\u9664\u8BE5\u7248\u672C\uFF1F')) { await api('/api/admin/releases?vc=' + vc, 'DELETE'); toast('\u5DF2\u5220\u9664'); render(); } }
+async function delRel(platform, vc) { if (confirm('\u786E\u8BA4\u5220\u9664 ' + platform + ' \u7248\u672C ' + vc + '\uFF1F')) { await api('/api/admin/releases?platform=' + platform + '&vc=' + vc, 'DELETE'); toast('\u5DF2\u5220\u9664'); render(); } }
+async function setBetaValue(uid, on) {
+  try { await api('/api/admin/users', 'POST', { uid, beta: !!on }); toast(on ? '\u5DF2\u8BBE\u4E3A\u5185\u6D4B\u7528\u6237' : '\u5DF2\u53D6\u6D88\u5185\u6D4B'); }
+  catch (e) { toast('\u5207\u6362\u5931\u8D25\uFF1A' + ((e && e.message) || '\u7F51\u7EDC\u9519\u8BEF')); }
+  render();
+}
 async function grantCred(uid) {
   const n = prompt('\u53D1/\u6263\u79EF\u5206\uFF1A\u6B63\u6570\u53D1\u653E\uFF0C\u8D1F\u6570\u6263\u9664\uFF08\u5982 50 \u6216 -20\uFF09'); if (!n) return;
   const v = Number(n); if (!isFinite(v) || v === 0) return toast('\u8BF7\u8F93\u5165\u975E 0 \u6570\u5B57');
@@ -528,19 +554,75 @@ async function restoreBlob(kvKey) {
   return { ok: true };
 }
 __name(restoreBlob, "restoreBlob");
-// ===== v3.5.1 更新包分块清理 / 残留治理 =====
-// 关键背景：APK 超过单块上限会被拆成多块（apk:<vc>:0..n-1）。
-// 旧版删除版本只删 apk:<vc>:0，其余分块永远留在 KV（即「超过 20MB 的更新包会残留」）。
-// 下面统一按前缀清理：不管 rel 记录 chunks 是多少，只要 apk:<vc>:* 全部清掉。
-function apkChunkPrefix(vc) {
-  return "apk:" + vc + ":";
+// ===== v3.6.3 更新包：分平台（android / ios）+ 分通道（stable / beta）=====
+// 背景：
+//  1. 过去只有一条「最新版本」链路，Android 和 iOS 共用同一个 rel:latest，
+//     推送时无法区分平台，客户端也只能拿到一个 apkUrl。
+//  2. 现在每个平台、每个通道各有一条 latest 指针；beta 通道只对「内测用户」可见。
+//  3. 旧的 rel:<vc> / apk:<vc>:<i> / rel:latest 全部按 android + stable 兼容读取，
+//     不需要迁移即可继续工作（老客户端仍然只请求 /api/update/check?vc=）。
+var PLATFORMS = ["android", "ios"];
+var CHANNELS = ["stable", "beta"];
+function normPlatform(raw) {
+  const p = String(raw || "android").trim().toLowerCase();
+  return PLATFORMS.includes(p) ? p : "android";
 }
-__name(apkChunkPrefix, "apkChunkPrefix");
-function parseApkChunkName(name) {
-  const m = /^apk:(\d+):(\d+)$/.exec(String(name || ""));
-  return m ? { vc: Number(m[1]), index: Number(m[2]) } : null;
+__name(normPlatform, "normPlatform");
+function normChannel(raw) {
+  return String(raw || "stable").trim().toLowerCase() === "beta" ? "beta" : "stable";
 }
-__name(parseApkChunkName, "parseApkChunkName");
+__name(normChannel, "normChannel");
+function relKey(platform, vc) {
+  return "rel:" + platform + ":" + vc;
+}
+__name(relKey, "relKey");
+function latestKey(platform, channel) {
+  return "rel:latest:" + platform + ":" + channel;
+}
+__name(latestKey, "latestKey");
+// 兼容旧格式：rel:<vc> 视为 android；rel:latest 视为 android + stable。
+function parseRelKey(name) {
+  const s = String(name || "");
+  if (s.startsWith("rel:latest")) return null;
+  let m = /^rel:(android|ios):(\d+)$/.exec(s);
+  if (m) return { platform: m[1], vc: Number(m[2]), legacy: false };
+  m = /^rel:(\d+)$/.exec(s);
+  if (m) return { platform: "android", vc: Number(m[1]), legacy: true };
+  return null;
+}
+__name(parseRelKey, "parseRelKey");
+function pkgChunkPrefix(platform, vc) {
+  return "pkg:" + platform + ":" + vc + ":";
+}
+__name(pkgChunkPrefix, "pkgChunkPrefix");
+// 兼容旧格式：apk:<vc>:<i> 视为 android。
+function parsePkgChunkName(name) {
+  const s = String(name || "");
+  let m = /^pkg:(android|ios):(\d+):(\d+)$/.exec(s);
+  if (m) return { platform: m[1], vc: Number(m[2]), index: Number(m[3]), legacy: false };
+  m = /^apk:(\d+):(\d+)$/.exec(s);
+  if (m) return { platform: "android", vc: Number(m[1]), index: Number(m[2]), legacy: true };
+  return null;
+}
+__name(parsePkgChunkName, "parsePkgChunkName");
+// 读取一个分块：新 key 优先，android 再回退旧 apk: key。
+async function readPkgChunk(platform, vc, index) {
+  const b = await readBlob(pkgChunkPrefix(platform, vc) + index);
+  if (b) return b;
+  if (platform === "android") return await readBlob("apk:" + vc + ":" + index);
+  return null;
+}
+__name(readPkgChunk, "readPkgChunk");
+async function readRelease(platform, vc) {
+  const r = await kvGet(relKey(platform, vc));
+  if (r) return { ...r, platform, channel: normChannel(r.channel) };
+  if (platform === "android") {
+    const old = await kvGet("rel:" + vc);
+    if (old) return { ...old, platform: "android", channel: "stable", legacy: true };
+  }
+  return null;
+}
+__name(readRelease, "readRelease");
 async function deleteStoredBlob(kvKey) {
   // 如果这一块已被冷存储分发（KV 里是 POINTER 文本），连同 S3 对象一起删，避免两处都残留
   try {
@@ -565,34 +647,73 @@ async function deleteStoredBlob(kvKey) {
   }
 }
 __name(deleteStoredBlob, "deleteStoredBlob");
-async function deleteReleaseChunks(vc) {
-  const { keys } = await kvList(apkChunkPrefix(vc));
+// 删除某个平台某个版本的全部安装包分块（新 key + 兼容的旧 apk: key）。
+async function deleteReleaseChunks(platform, vc) {
   let removed = 0;
-  for (const k of keys) {
-    if (!parseApkChunkName(k.name)) continue;
+  for (const k of (await kvList(pkgChunkPrefix(platform, vc))).keys) {
+    if (!parsePkgChunkName(k.name)) continue;
     await deleteStoredBlob(k.name);
     removed++;
+  }
+  if (platform === "android") {
+    for (const k of (await kvList("apk:" + vc + ":")).keys) {
+      if (!parsePkgChunkName(k.name)) continue;
+      await deleteStoredBlob(k.name);
+      removed++;
+    }
   }
   return removed;
 }
 __name(deleteReleaseChunks, "deleteReleaseChunks");
-async function refreshLatestRelease() {
-  // latest 必须是现存 rel 中版本号最大的，而不是最后写入的那个：
-  // 否则删除最新版或补发旧版后，用户会被提示到一个已删除/更旧的版本。
-  const vcs = [];
-  for (const k of (await kvList("rel:")).keys) {
-    const m = /^rel:(\d+)$/.exec(k.name);
-    if (m) vcs.push(Number(m[1]));
+// 重算某个平台、某个通道的 latest 指针：必须是现存 rel 中版本号最大的，
+// 而不是最后写入的那个（否则删除最新版或补发旧版后，用户会被提示到已删除/更旧的版本）。
+async function refreshLatestRelease(platform, channel) {
+  const plats = platform ? [normPlatform(platform)] : PLATFORMS;
+  const chans = channel ? [normChannel(channel)] : CHANNELS;
+  const out = {};
+  for (const pf of plats) {
+    const maxByChannel = { stable: 0, beta: 0 };
+    for (const k of (await kvList("rel:")).keys) {
+      const info = parseRelKey(k.name);
+      if (!info || info.platform !== pf) continue;
+      const rel = await kvGet(k.name);
+      if (!rel) continue;
+      const ch = normChannel(rel.channel);
+      if (Number(info.vc) > maxByChannel[ch]) maxByChannel[ch] = Number(info.vc);
+    }
+    for (const ch of chans) {
+      const max = maxByChannel[ch];
+      const key = latestKey(pf, ch);
+      if (max > 0) {
+        await KV.put(key, String(max));
+        out[pf + ":" + ch] = max;
+      } else {
+        await KV.delete(key);
+        out[pf + ":" + ch] = null;
+      }
+    }
+    // 老客户端只认 rel:latest（android + 正式通道），保持同步
+    if (pf === "android") {
+      if (maxByChannel.stable > 0) await KV.put("rel:latest", String(maxByChannel.stable));
+      else await KV.delete("rel:latest");
+    }
   }
-  if (!vcs.length) {
-    await KV.delete("rel:latest");
-    return null;
-  }
-  const max = Math.max(...vcs);
-  await KV.put("rel:latest", String(max));
-  return max;
+  return out;
 }
 __name(refreshLatestRelease, "refreshLatestRelease");
+// 下一个可用的 versionCode：取该平台所有通道里现存最大版本号 + 1。
+// 管理台不再要求管理员手填 versionCode，避免撞号或填错导致推送错乱。
+async function nextVersionCode(platform) {
+  const pf = normPlatform(platform);
+  let max = 0;
+  for (const k of (await kvList("rel:")).keys) {
+    const info = parseRelKey(k.name);
+    if (!info || info.platform !== pf) continue;
+    if (info.vc > max) max = info.vc;
+  }
+  return max + 1;
+}
+__name(nextVersionCode, "nextVersionCode");
 async function kvPut(key, val, opt) {
   const body = typeof val === "string" ? val : JSON.stringify(val);
   for (let i = 0; i < 3; i++) {
@@ -708,6 +829,11 @@ var worker_default = {
         if (typeof b.name === "string" && b.name.trim()) prof.name = b.name.trim().slice(0, 64);
         prof.mid = String(mid);
         if (!prof.tier) prof.tier = "free";
+        // v3.6.3: 注册时如已开启内测开关，直接落库（老用户重新注册也不会丢 beta 状态）
+        if (typeof b.beta === "boolean") {
+          prof.beta = b.beta;
+          prof.betaAt = b.beta ? nowSec() : 0;
+        }
         prof.lastSeen = nowSec();
         await kvPut("user:" + uid, prof);
         const st = await creditState(uid);
@@ -716,7 +842,7 @@ var worker_default = {
           st.lastMonthly = dayStr().slice(0, 7);
           await kvPut("c:" + uid, st);
         }
-        return ok({ ok: true, uid, token: tok, credits: Math.round(balanceMilli(st) / 10) / 100, tier: tierName(prof.tier) });
+        return ok({ ok: true, uid, token: tok, credits: Math.round(balanceMilli(st) / 10) / 100, tier: tierName(prof.tier), beta: prof.beta === true });
       }
       if (p === "/api/user/profile" && m === "POST") {
         // v3.5.1 fix: 原来调用不存在的 requireAuth(request) 直接 ReferenceError -> 500。
@@ -728,9 +854,33 @@ var worker_default = {
         const prof = await kvGet("user:" + uid) || { uid };
         if (typeof b.name === "string" && b.name.trim()) prof.name = b.name.trim().slice(0, 64);
         if (b.mid && /^\d{1,20}$/.test(String(b.mid)) && !/^0+$/.test(String(b.mid))) prof.mid = String(b.mid);
+        if (typeof b.beta === "boolean") {
+          prof.beta = b.beta;
+          prof.betaAt = b.beta ? nowSec() : 0;
+        }
         prof.lastSeen = nowSec();
         await kvPut("user:" + uid, prof);
-        return ok({ ok: true });
+        return ok({ ok: true, beta: prof.beta === true });
+      }
+      // v3.6.3 内测通道：App 内「成为内测用户」开关。
+      // GET 返回当前状态；POST { beta: true|false } 切换。管理台在「用户积分」里能看到内测名单。
+      if (p === "/api/user/beta") {
+        const s = await kvGet("s:" + (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""));
+        if (!s) return err("\u672A\u767B\u5F55", 401);
+        const prof = await kvGet("user:" + s.uid) || { uid: s.uid };
+        if (m === "GET") {
+          return ok({ ok: true, beta: prof.beta === true, betaAt: Number(prof.betaAt) || 0 });
+        }
+        if (m === "POST") {
+          const b = await readJson(request);
+          const on = b.beta === true || b.beta === 1 || b.beta === "1" || b.beta === "true";
+          prof.beta = on;
+          prof.betaAt = on ? nowSec() : 0;
+          prof.lastSeen = nowSec();
+          await kvPut("user:" + s.uid, prof);
+          return ok({ ok: true, beta: on, betaAt: prof.betaAt });
+        }
+        return err("method not allowed", 405);
       }
       if (p === "/api/pin/setup" && m === "POST") {
         const auth = await kvGet("s:" + (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""));
@@ -844,10 +994,12 @@ var worker_default = {
         if (!s) return err("\u672A\u767B\u5F55", 401);
         const body = await readJson(request);
         const feature = String(body.feature || "ask");
-        const cacheable = ["summary", "asr", "translate", "quiz"].includes(feature);
+        // v3.6.3: 服务端不再存储任何视频总结（含 BiliLearn 的分块/归并总结）。
+        // 总结只在客户端本地落盘，云端不保留、不共享、不回填，避免占用 KV 与内容留存。
+        const cacheable = ["asr", "translate", "quiz"].includes(feature);
         const cacheKeyRaw = body.cacheKey ? String(body.cacheKey).slice(0, 120) : null;
         // 与 /api/cache/get|put 同一套 key 规则，防止 :: 之类的分隔符污染其它 feature 的缓存
-        const cacheKey = cacheKeyRaw && /^[A-Za-z0-9:_-]{3,120}$/.test(cacheKeyRaw) ? cacheKeyRaw : null;
+        const cacheKey = cacheable && cacheKeyRaw && /^[A-Za-z0-9:_-]{3,120}$/.test(cacheKeyRaw) ? cacheKeyRaw : null;
         if (cacheable && cacheKey) {
           const hit = await KV.get("ac:" + feature + ":" + cacheKey);
           if (hit) {
@@ -863,8 +1015,14 @@ var worker_default = {
         }
         let model = body.modelId ? await kvGet("model:" + body.modelId) : null;
         if (!model || !model.enabled) {
-          const feat = await kvGet("feat:" + feature);
-          model = feat ? await kvGet("model:" + feat.defaultModelId) : null;
+          // v3.6.3: BiliLearn 笔记生成是独立场景（learn），可在管理台单独配默认模型；
+          // 没配就依次回退 ask → summary，保证新场景上线不影响老用户。
+          const chain = feature === "learn" ? ["learn", "ask", "summary"] : [feature];
+          for (const f of chain) {
+            const feat = await kvGet("feat:" + f);
+            model = feat ? await kvGet("model:" + feat.defaultModelId) : null;
+            if (model && model.enabled) break;
+          }
         }
         if (!model || !model.enabled) return err("\u8BE5\u529F\u80FD\u6682\u65E0\u53EF\u7528\u6A21\u578B", 503);
         const keys = [];
@@ -1041,33 +1199,77 @@ var worker_default = {
       if (p === "/api/update/check") {
         const vcNum = Number(url.searchParams.get("vc") || 0);
         const vc = isFinite(vcNum) ? vcNum : 0;
-        const latestVc = await KV.get("rel:latest");
-        const rel = latestVc ? await kvGet("rel:" + latestVc) : null;
-        if (!rel) return ok({ ok: true, update: false });
-        const newer = Number(rel.vc) > vc;
-        // 没有上传 APK 分块的版本（chunks=0）不给下载地址，避免客户端点到 404
-        const hasApk = (Number(rel.chunks) || 0) > 0;
-        return ok({ ok: true, update: newer, latest: { ...rel }, apkUrl: newer && hasApk ? "/api/download/apk/" + rel.vc : null });
+        // v3.6.3: 分平台 + 分通道。老客户端不带 platform 按 android 走，不带 token 按正式通道走。
+        const platform = normPlatform(url.searchParams.get("platform"));
+        let isBeta = false;
+        const tok = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+        if (tok) {
+          const sess = await kvGet("s:" + tok);
+          if (sess && sess.uid) {
+            const prof = await kvGet("user:" + sess.uid);
+            isBeta = !!(prof && prof.beta === true);
+          }
+        }
+        // beta 用户两条通道都看得到，取版本号更大的那个；正式用户只看 stable。
+        const channels = isBeta ? ["beta", "stable"] : ["stable"];
+        let best = null;
+        for (const ch of channels) {
+          const latestVc = await KV.get(latestKey(platform, ch));
+          if (!latestVc) continue;
+          const rel = await readRelease(platform, Number(latestVc));
+          if (!rel) continue;
+          if (!best || Number(rel.vc) > Number(best.vc)) best = { ...rel, channel: ch };
+        }
+        // 兼容：老数据只有 rel:latest（android + stable）
+        if (!best && platform === "android") {
+          const legacyVc = await KV.get("rel:latest");
+          const legacy = legacyVc ? await readRelease("android", Number(legacyVc)) : null;
+          if (legacy) best = { ...legacy, channel: "stable" };
+        }
+        if (!best) return ok({ ok: true, update: false, platform, channel: isBeta ? "beta" : "stable", isBeta });
+        const newer = Number(best.vc) > vc;
+        // 没有上传安装包分块的版本（chunks=0）不给下载地址，避免客户端点到 404
+        const hasPkg = (Number(best.chunks) || 0) > 0;
+        const dl = "/api/download/pkg/" + platform + "/" + best.vc;
+        return ok({
+          ok: true,
+          update: newer,
+          platform,
+          channel: best.channel,
+          isBeta,
+          latest: { ...best },
+          // apkUrl 保留给老客户端；新客户端读 downloadUrl
+          apkUrl: newer && hasPkg ? dl : null,
+          downloadUrl: newer && hasPkg ? dl : null
+        });
       }
-      if (p.startsWith("/api/download/apk/")) {
-        const vc = p.slice("/api/download/apk/".length);
+      if (p.startsWith("/api/download/pkg/") || p.startsWith("/api/download/apk/")) {
+        // /api/download/pkg/<platform>/<vc>（新）；/api/download/apk/<vc>（旧，等价 android）
+        let platform = "android", vc = "";
+        if (p.startsWith("/api/download/pkg/")) {
+          const seg = p.slice("/api/download/pkg/".length).split("/");
+          platform = normPlatform(seg[0]);
+          vc = seg[1] || "";
+        } else {
+          vc = p.slice("/api/download/apk/".length);
+        }
         if (!/^\d+$/.test(vc)) return err("\u7248\u672C\u4E0D\u5B58\u5728", 404);
-        const rel = await kvGet("rel:" + vc);
+        const rel = await readRelease(platform, Number(vc));
         if (!rel) return err("\u7248\u672C\u4E0D\u5B58\u5728", 404);
         const chunks = Number(rel.chunks) || 0;
-        if (chunks <= 0 || chunks > APK_MAX_CHUNKS) return err("\u8BE5\u7248\u672C\u672A\u4E0A\u4F20\u5B89\u88C5\u5305", 404);
+        if (chunks <= 0 || chunks > APK_MAX_CHUNKS) return err("\u8BE5\u7248\u672C\u672A\u4E0A\u4F20\u5B89\u88C5\u5308", 404);
         // 先确认第 0 块存在再返回 200；后面任意分块缺失时 abort 流让下载失败，
-        // 绝不再像旧版那样静默跳过缺失块、返回一个 200 但被截断的坏 APK。
-        const first = await readBlob("apk:" + vc + ":0");
-        if (!first) return err("\u5B89\u88C5\u5305\u5206\u5757\u7F3A\u5931 (0/" + chunks + ")", 502);
+        // 绝不再像旧版那样静默跳过缺失块、返回一个 200 但被截断的坏包。
+        const first = await readPkgChunk(platform, Number(vc), 0);
+        if (!first) return err("\u5B89\u88C5\u5308\u5206\u5757\u7F3A\u5931 (0/" + chunks + ")", 502);
         const { readable, writable } = new TransformStream();
         (async () => {
           const w = writable.getWriter();
           try {
             await w.write(first instanceof Uint8Array ? first : new Uint8Array(first));
             for (let i = 1; i < chunks; i++) {
-              const b = await readBlob("apk:" + vc + ":" + i);
-              if (!b) throw new Error("missing apk chunk " + i + "/" + chunks);
+              const b = await readPkgChunk(platform, Number(vc), i);
+              if (!b) throw new Error("missing pkg chunk " + i + "/" + chunks);
               await w.write(b instanceof Uint8Array ? b : new Uint8Array(b));
             }
             await w.close();
@@ -1075,9 +1277,10 @@ var worker_default = {
             try { await w.abort(e); } catch (_) {}
           }
         })();
+        const ext = platform === "ios" ? "ipa" : "apk";
         const headers = {
-          "content-type": "application/vnd.android.package-archive",
-          "content-disposition": 'attachment; filename="' + String(rel.fileName || "app-" + vc + ".apk").replace(/["\\\r\n]/g, "_") + '"',
+          "content-type": platform === "ios" ? "application/octet-stream" : "application/vnd.android.package-archive",
+          "content-disposition": 'attachment; filename="' + String(rel.fileName || "app-" + vc + "." + ext).replace(/["\\\r\n]/g, "_") + '"',
           "cache-control": "no-store"
         };
         const totalSize = Number(rel.size) || 0;
@@ -1135,7 +1338,10 @@ var worker_default = {
         const type = String(url.searchParams.get("type") || "summary");
         const k = String(url.searchParams.get("k") || "");
         if (!/^[A-Za-z0-9:_-]{3,120}$/.test(k)) return err("\u7F13\u5B58 key \u4E0D\u5408\u6CD5");
-        if (!["summary", "asr", "translate", "quiz"].includes(type)) return err("\u4E0D\u652F\u6301\u7684\u7C7B\u578B");
+        // v3.6.3: summary 不再云端存储。旧客户端仍会来读，统一回「未命中」而不是报错，
+        // 这样老版本不会因为 400 而中断总结流程，只是每次都重新生成。
+        if (type === "summary") return ok({ ok: true, hit: false, content: "", type, k, disabled: true });
+        if (!["asr", "translate", "quiz"].includes(type)) return err("\u4E0D\u652F\u6301\u7684\u7C7B\u578B");
         const v = await KV.get("ac:" + type + ":" + k);
         return ok({ ok: true, hit: !!v, content: v || "", type, k });
       }
@@ -1147,7 +1353,9 @@ var worker_default = {
         const k = String(b.k || "");
         const content = String(b.content || "");
         if (!/^[A-Za-z0-9:_-]{3,120}$/.test(k)) return err("\u7F13\u5B58 key \u4E0D\u5408\u6CD5");
-        if (!["summary", "asr", "translate", "quiz"].includes(type)) return err("\u4E0D\u652F\u6301\u7684\u7C7B\u578B");
+        // v3.6.3: summary 不再云端存储。旧客户端的写入直接丢弃并返回成功，避免老版本反复重试。
+        if (type === "summary") return ok({ ok: true, type, k, size: 0, disabled: true });
+        if (!["asr", "translate", "quiz"].includes(type)) return err("\u4E0D\u652F\u6301\u7684\u7C7B\u578B");
         if (!content.trim()) return err("\u5185\u5BB9\u4E3A\u7A7A");
         if (content.length > 512e3) return err("\u7F13\u5B58\u5185\u5BB9\u8FC7\u5927");
         await KV.put("ac:" + type + ":" + k, content, { expirationTtl: 180 * 86400 });
@@ -1252,7 +1460,14 @@ var worker_default = {
             const st = await kvGet(k.name);
             if (st) totalCredits += balanceMilli(st);
           }
-          return ok({ ok: true, users, totalCredits: totalCredits / 1e3, latestRelease: await KV.get("rel:latest") });
+          let betaUsers = 0;
+          for (const k of (await kvList("user:")).keys) {
+            const prof = await kvGet(k.name);
+            if (prof && prof.beta === true) betaUsers++;
+          }
+          const latest = {};
+          for (const pf of PLATFORMS) for (const ch of CHANNELS) latest[pf + ":" + ch] = await KV.get(latestKey(pf, ch));
+          return ok({ ok: true, users, betaUsers, totalCredits: totalCredits / 1e3, latestRelease: await KV.get("rel:latest"), latest });
         }
         if (what === "models") {
           if (m === "GET") {
@@ -1319,17 +1534,23 @@ var worker_default = {
           if (m === "GET") {
             const items = [];
             for (const k of (await kvList("rel:")).keys) {
-              if (k.name === "rel:latest") continue;
+              const info = parseRelKey(k.name);
+              if (!info) continue;
               const v = await kvGet(k.name);
-              if (v) items.push(v);
+              if (v) items.push({ ...v, platform: info.platform, channel: normChannel(v.channel), legacy: !!info.legacy });
             }
-            items.sort((a, b) => b.vc - a.vc);
-            return ok({ ok: true, items, latest: await KV.get("rel:latest") });
+            items.sort((a, b) => (a.platform === b.platform ? b.vc - a.vc : a.platform < b.platform ? -1 : 1));
+            const latest = {};
+            for (const pf of PLATFORMS) for (const ch of CHANNELS) latest[pf + ":" + ch] = await KV.get(latestKey(pf, ch));
+            return ok({ ok: true, items, latest, next: { android: await nextVersionCode("android"), ios: await nextVersionCode("ios") } });
           }
           if (m === "POST") {
             const b = await readJson(request);
-            const vc = Number(b.vc);
-            if (!Number.isInteger(vc) || vc <= 0) return err("\u7F3A\u5C11 vc");
+            const platform = normPlatform(b.platform);
+            const channel = normChannel(b.channel);
+            // v3.6.3: 不再强制管理员填 versionCode；缺省时自动取该平台下一个可用号。
+            let vc = Number(b.vc);
+            if (!Number.isInteger(vc) || vc <= 0) vc = await nextVersionCode(platform);
             let chunks = Number(b.chunks || 0);
             if (!Number.isInteger(chunks) || chunks < 0) return err("chunks \u975E\u6CD5");
             if (chunks > APK_MAX_CHUNKS) return err("\u5206\u5757\u6570\u91CF\u8FC7\u591A\uFF08\u4E0A\u9650 " + APK_MAX_CHUNKS + "\uFF09");
@@ -1337,7 +1558,7 @@ var worker_default = {
             if (!isFinite(size) || size < 0) size = 0;
             let minVc = Number(b.minVc || 1);
             if (!isFinite(minVc)) minVc = 1;
-            const prefix = apkChunkPrefix(vc);
+            const prefix = pkgChunkPrefix(platform, vc);
             const existing = await kvList(prefix);
             if (chunks > 0) {
               // 发布前校验 0..chunks-1 全在，避免写入一条指向缺失分块的「空壳版本」
@@ -1347,37 +1568,49 @@ var worker_default = {
                 if (!have.has(prefix + i)) missing.push(i);
               }
               if (missing.length) {
-                return err("\u5B89\u88C5\u5305\u5206\u5757\u4E0D\u5B8C\u6574\uFF0C\u7F3A\u5C11\u5206\u5757 " + missing.slice(0, 5).join(", ") + (missing.length > 5 ? " \u7B49" : ""), 400);
+                return err("\u5B89\u88C5\u5308\u5206\u5757\u4E0D\u5B8C\u6574\uFF0C\u7F3A\u5C11\u5206\u5757 " + missing.slice(0, 5).join(", ") + (missing.length > 5 ? " \u7B49" : ""), 400);
               }
             }
             // 清理越界/旧包多出来的分块（重新发布同一 vc、新包更小时会留下残留）
             let cleaned = 0;
             for (const k of existing.keys) {
-              const p = parseApkChunkName(k.name);
-              if (p && p.vc === vc && p.index >= chunks) {
+              const p = parsePkgChunkName(k.name);
+              if (p && p.platform === platform && p.vc === vc && p.index >= chunks) {
                 await deleteStoredBlob(k.name);
                 cleaned++;
               }
             }
-            await kvPut("rel:" + vc, { vc, name: b.name || String(vc), notes: b.notes || "", minVc, fileName: String(b.fileName || "").slice(0, 200), size, chunks, sha256: b.sha256 || "", ts: nowSec() });
-            const latest = await refreshLatestRelease();
-            return ok({ ok: true, vc, latest, cleaned });
+            await kvPut(relKey(platform, vc), {
+              vc, platform, channel,
+              name: b.name || String(vc),
+              notes: b.notes || "",
+              minVc,
+              fileName: String(b.fileName || "").slice(0, 200),
+              size, chunks,
+              sha256: b.sha256 || "",
+              ts: nowSec()
+            });
+            const latest = await refreshLatestRelease(platform, channel);
+            return ok({ ok: true, vc, platform, channel, latest, cleaned });
           }
           if (m === "DELETE") {
             const vc = Number(url.searchParams.get("vc") || 0);
             if (!Number.isInteger(vc) || vc <= 0) return err("vc \u975E\u6CD5");
-            const existed = !!(await kvGet("rel:" + vc));
-            await KV.delete("rel:" + vc);
+            const platform = normPlatform(url.searchParams.get("platform"));
+            const existed = !!(await readRelease(platform, vc));
+            await KV.delete(relKey(platform, vc));
+            if (platform === "android") await KV.delete("rel:" + vc);
             // v3.5.1 fix: 原来只删 apk:<vc>:0；>20MB 的包有多块，1..n 永远残留。
-            // 现在按 apk:<vc>: 前缀删光所有分块（含越界残留），冷存 stamp 也一并删。
-            const removed = await deleteReleaseChunks(vc);
-            const latest = await refreshLatestRelease();
-            return ok({ ok: true, removedChunks: removed, existed, latest });
+            // 现在按平台前缀删光所有分块（含越界残留），冷存 stamp 也一并删。
+            const removed = await deleteReleaseChunks(platform, vc);
+            const latest = await refreshLatestRelease(platform);
+            return ok({ ok: true, removedChunks: removed, existed, platform, latest });
           }
         }
-        if (what === "apk") {
+        if (what === "apk" || what === "pkg") {
           if (m === "POST") {
             const b = await readJson(request);
+            const platform = normPlatform(b.platform);
             const vc = Number(b.vc), idx = Number(b.index);
             if (!Number.isInteger(vc) || vc <= 0) return err("vc \u975E\u6CD5");
             if (!Number.isInteger(idx) || idx < 0 || idx >= APK_MAX_CHUNKS) return err("\u5206\u5757\u5E8F\u53F7\u975E\u6CD5");
@@ -1391,27 +1624,28 @@ var worker_default = {
             }
             if (!bytes.length) return err("\u7A7A\u5206\u5757");
             if (bytes.length > APK_CHUNK_BYTES) return err("\u5355\u5757\u8FC7\u5927\uFF08\u4E0A\u9650 20MB\uFF09", 413);
-            const key = "apk:" + vc + ":" + idx;
+            const key = pkgChunkPrefix(platform, vc) + idx;
             // 覆盖前先清掉旧值（如果已冷存分发，连旧 S3 对象一起删，避免产生孤儿对象）
             await deleteStoredBlob(key);
-            await KV.put(key, bytes, { metadata: { ts: nowSec(), vc, index: idx } });
-            return ok({ ok: true, vc, index: idx, size: bytes.length });
+            await KV.put(key, bytes, { metadata: { ts: nowSec(), platform, vc, index: idx } });
+            return ok({ ok: true, platform, vc, index: idx, size: bytes.length });
           }
           if (m === "DELETE") {
             const vc = Number(url.searchParams.get("vc") || 0);
             if (!Number.isInteger(vc) || vc <= 0) return err("vc \u975E\u6CD5");
+            const platform = normPlatform(url.searchParams.get("platform"));
             const all = url.searchParams.get("all") === "1";
-            const rel = await kvGet("rel:" + vc);
+            const rel = await readRelease(platform, vc);
             let removed = 0;
-            for (const k of (await kvList(apkChunkPrefix(vc))).keys) {
-              const p = parseApkChunkName(k.name);
-              if (!p || p.vc !== vc) continue;
+            for (const k of (await kvList(pkgChunkPrefix(platform, vc))).keys) {
+              const p = parsePkgChunkName(k.name);
+              if (!p || p.platform !== platform || p.vc !== vc) continue;
               // all=1 清该版本全部分块；默认只清无归属/越界分块，避免误删正发布版本的正常分块
               if (!all && rel && p.index < (Number(rel.chunks) || 0)) continue;
               await deleteStoredBlob(k.name);
               removed++;
             }
-            return ok({ ok: true, removed });
+            return ok({ ok: true, removed, platform });
           }
         }
         if (what === "users") {
@@ -1422,7 +1656,7 @@ var worker_default = {
               if (!st) continue;
               const uid = k.name.slice(2);
               const prof = await kvGet("user:" + uid) || {};
-              items.push({ uid, name: prof.name || "", mid: prof.mid || "", credits: balanceMilli(st) / 1e3, streak: st.streak, lastCheck: st.lastCheck, tier: tierName(prof.tier) });
+              items.push({ uid, name: prof.name || "", mid: prof.mid || "", credits: balanceMilli(st) / 1e3, streak: st.streak, lastCheck: st.lastCheck, tier: tierName(prof.tier), beta: prof.beta === true, betaAt: Number(prof.betaAt) || 0, lastSeen: Number(prof.lastSeen) || 0 });
             }
             return ok({ ok: true, items });
           }
@@ -1441,6 +1675,13 @@ var worker_default = {
               prof.name = b.name.trim().slice(0, 64);
               await kvPut("user:" + b.uid, prof);
               return ok({ ok: true, message: "\u5907\u6CE8\u5DF2\u66F4\u65B0" });
+            }
+            if (typeof b.beta === "boolean") {
+              const prof = await kvGet("user:" + b.uid) || { uid: String(b.uid) };
+              prof.beta = b.beta;
+              prof.betaAt = b.beta ? nowSec() : 0;
+              await kvPut("user:" + b.uid, prof);
+              return ok({ ok: true, beta: prof.beta });
             }
             const st = await creditState(b.uid);
             const amt = Math.round(Number(b.credits || 0) * 1e3);
@@ -1689,16 +1930,18 @@ var worker_default = {
             }
           }
         }
-        if (kinds.includes("apk")) {
+        if (kinds.includes("apk") || kinds.includes("pkg")) {
           for (const k of (await kvList("rel:")).keys) {
             if (budget <= 0) break;
-            if (k.name === "rel:latest") continue;
+            const info = parseRelKey(k.name);
+            if (!info) continue;
             const rel = await kvGet(k.name);
             if (!rel || !rel.chunks) continue;
             if (t - (rel.ts || 0) < minAge) continue;
             for (let i = 0; i < rel.chunks; i++) {
               if (budget <= 0) break;
-              const slot = "apk:" + rel.vc + ":" + i;
+              // 老数据（rel:<vc>）的分块仍在 apk: 前缀下，新数据在 pkg:<platform>:<vc>:
+              const slot = info.legacy ? "apk:" + rel.vc + ":" + i : pkgChunkPrefix(info.platform, rel.vc) + i;
               const s3key = "bililite/cold/" + slot.replace(/:/g, "_") + "_" + Date.now().toString(36);
               const r = await dispatchBlob(slot, rules.storageId, s3key);
               if (r.ok) budget--;
@@ -1714,19 +1957,35 @@ var worker_default = {
     try {
       let budget = 50;
       const relCache = /* @__PURE__ */ new Map();
-      for (const k of (await kvList("apk:")).keys) {
-        if (budget <= 0) break;
-        const info = parseApkChunkName(k.name);
-        if (!info) continue;
-        let rel = relCache.get(info.vc);
-        if (rel === undefined) {
-          rel = await kvGet("rel:" + info.vc);
-          relCache.set(info.vc, rel);
+      const seen = new Set();
+      for (const prefix of ["pkg:", "apk:"]) {
+        for (const k of (await kvList(prefix)).keys) {
+          if (budget <= 0) break;
+          if (seen.has(k.name)) continue;
+          seen.add(k.name);
+          const info = parsePkgChunkName(k.name);
+          if (!info) continue;
+          const cacheKey = info.platform + ":" + info.vc;
+          let rel = relCache.get(cacheKey);
+          if (rel === undefined) {
+            rel = await readRelease(info.platform, info.vc);
+            relCache.set(cacheKey, rel);
+          }
+          if (rel && info.index < (Number(rel.chunks) || 0)) continue;
+          const metaTs = Number(k.metadata && k.metadata.ts) || 0;
+          if (metaTs && t - metaTs < 3600) continue;
+          await deleteStoredBlob(k.name);
+          budget--;
         }
-        if (rel && info.index < (Number(rel.chunks) || 0)) continue;
-        const metaTs = Number(k.metadata && k.metadata.ts) || 0;
-        if (metaTs && t - metaTs < 3600) continue;
-        await deleteStoredBlob(k.name);
+      }
+    } catch (e) {
+    }
+    // v3.6.3: 服务端不再存储视频总结。历史遗留的 ac:summary:* 每天清一批，直至清空。
+    try {
+      let budget = 200;
+      for (const k of (await kvList("ac:summary:")).keys) {
+        if (budget <= 0) break;
+        await KV.delete(k.name);
         budget--;
       }
     } catch (e) {

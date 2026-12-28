@@ -240,13 +240,16 @@ internal fun AiConversationDialog(
     val subtitles = when (mode) {
         AiRequestMode.SUMMARY -> launch.summarySubtitleText ?: launch.subtitleText
         AiRequestMode.ASK -> launch.subtitleText.ifBlank { savedSubtitles }
-        AiRequestMode.FOLLOW_UP -> if (hasReply) "" else savedSubtitles.ifBlank { launch.subtitleText }
+        // LEARN 只在 BiliLearn 生成管线里用，对话页永远不会进入这个分支；
+        // 这里给个与追问一致的兜底，保证 when 穷尽。
+        AiRequestMode.FOLLOW_UP, AiRequestMode.LEARN ->
+            if (hasReply) "" else savedSubtitles.ifBlank { launch.subtitleText }
     }
     val textContext = subtitles.isNotBlank() || manualContext.isNotBlank()
     val currentPosition = when (mode) {
         AiRequestMode.SUMMARY -> null
         AiRequestMode.ASK -> launch.positionMs
-        AiRequestMode.FOLLOW_UP -> followPosition
+        AiRequestMode.FOLLOW_UP, AiRequestMode.LEARN -> followPosition
     }
     val hasCapture = launch.frame?.isRecycled == false
     // 内存中有画面且处于非总结模式时，才提供「发送截图」开关。
@@ -723,7 +726,7 @@ internal fun AiConversationDialog(
             val hint = when (mode) {
                 AiRequestMode.SUMMARY -> "总结要求（选填），直接生成也可以"
                 AiRequestMode.ASK -> "今天想了解些什么"
-                AiRequestMode.FOLLOW_UP -> "继续追问"
+                AiRequestMode.FOLLOW_UP, AiRequestMode.LEARN -> "继续追问"
             }
             Surface(
                 shape = RoundedCornerShape(22.dp),

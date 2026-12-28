@@ -429,6 +429,8 @@ struct ManageUpsSheet: View {
     @State private var searching = false
     @State private var errorText = ""
     @State private var importing = false
+    // v3.6.3: 导入关注改为「先拉列表、再勾选」，不再一股脑全导进来。
+    @State private var showPick = false
 
     var body: some View {
         NavigationStack {
@@ -466,8 +468,8 @@ struct ManageUpsSheet: View {
                     }
 
                     if app.loggedIn {
-                        GhostButton(title: importing ? "正在导入…" : "导入 B 站关注列表", icon: "arrow.down.circle") {
-                            Task { await importFollowings() }
+                        GhostButton(title: importing ? "正在拉取关注列表…" : "从 B 站关注里挑选导入", icon: "arrow.down.circle") {
+                            Task { await loadFollowingsForPick() }
                         }
                     }
 
@@ -501,6 +503,10 @@ struct ManageUpsSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                 }
+            }
+            .sheet(isPresented: $showPick) {
+                FollowingsPickSheet(sub: sub, candidates: pending)
+                    .environmentObject(app)
             }
         }
     }
@@ -557,7 +563,8 @@ struct ManageUpsSheet: View {
         }
     }
 
-    private func importFollowings() async {
+    /// 拉取关注列表后进入勾选页（不直接导入）。
+    private func loadFollowingsForPick() async {
         let mid = SessionStore.shared.dedeUserId
         guard !mid.isEmpty else {
             errorText = "请先登录 B 站账号"
@@ -576,20 +583,18 @@ struct ManageUpsSheet: View {
                 if list.count < 50 { break }
                 pn += 1
             }
-            var added = 0
-            for up in all where !sub.ups.contains(where: { $0.id == up.id }) {
-                var u = up
-                u.addedAt = Date().timeIntervalSince1970
-                sub.ups.append(u)
-                added += 1
+            if all.isEmpty {
+                errorText = "没有取到关注列表"
+                return
             }
-            sub.persist()
-            sub.msg = "已导入 \(added) 位关注（共 \(all.count) 位）"
-            await sub.checkUpdates()
+            pending = all
+            showPick = true
         } catch {
-            errorText = "导入失败：\(error.localizedDescription)"
+            errorText = "拉取关注列表失败：\(error.localizedDescription)"
         }
     }
+
+    @State private var pending: [SubUp] = []
 }
 
 // MARK: - 推荐（发现）

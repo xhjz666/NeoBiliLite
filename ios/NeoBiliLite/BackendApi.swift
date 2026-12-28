@@ -231,8 +231,34 @@ final class BackendApi {
 
     // MARK: - Misc
 
-    func updateCheck(vc: Int) async throws -> JSON {
-        try await call("/api/update/check", method: "GET", auth: false, query: ["vc": "\(vc)"])
+    /// v3.6.3: 分平台 + 分通道。带 platform=ios 与登录 token，
+    /// 后端按用户的内测身份决定是否给 beta 包。
+    func updateCheck(vc: Int, platform: String = "ios") async throws -> JSON {
+        try await call(
+            "/api/update/check", method: "GET",
+            auth: !SessionStore.shared.backendToken.isEmpty,
+            query: ["vc": "\(vc)", "platform": platform]
+        )
+    }
+
+    // MARK: - 内测（beta）通道
+
+    /// 读取云端内测身份并同步到本地缓存。
+    func betaGet() async -> Bool {
+        guard let j = try? await call("/api/user/beta", method: "GET", auth: true) else {
+            return SessionStore.shared.betaUser
+        }
+        let on = j.jbool("beta")
+        SessionStore.shared.betaUser = on
+        return on
+    }
+
+    /// 切换内测身份，成功后写回本地缓存。
+    func betaSet(_ on: Bool) async throws -> Bool {
+        let j = try await call("/api/user/beta", method: "POST", body: ["beta": on] as JSON)
+        let v = j.jbool("beta")
+        SessionStore.shared.betaUser = v
+        return v
     }
 
     // MARK: - AI chat

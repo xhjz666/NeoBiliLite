@@ -311,13 +311,18 @@ struct LearnGenerator {
         return obj
     }
 
+    /// v3.6.3：BiliLearn 全链路统一走独立场景 `learn`（与 Android AiRequestMode.LEARN 对齐），
+    /// 并带上用户在 App 里为该场景自选的模型；没选就传 nil，由后端回退链决定默认模型。
+    private static let scene = "learn"
+
     private func ask(_ prompt: String, feature: String, cacheKey: String? = nil) async throws -> JSON {
         let messages: [JSON] = [
             ["role": "system", "content": LearnPromptsV2.system],
             ["role": "user", "content": prompt]
         ]
         let reply = try await backend.aiChatStream(
-            feature: feature, messages: messages, modelId: nil, cacheKey: cacheKey
+            feature: Self.scene, messages: messages,
+            modelId: SessionStore.shared.modelChoice(Self.scene), cacheKey: cacheKey
         )
         return try LearnGenerator.parseJsonObject(reply)
     }
@@ -337,7 +342,10 @@ struct LearnGenerator {
             messages.append(["role": "system", "content": LearnPromptsV2.system])
             messages.append(["role": "user", "content": prompt])
         }
-        let reply = try await backend.aiChatStream(feature: feature, messages: messages, modelId: nil, cacheKey: nil)
+        let reply = try await backend.aiChatStream(
+            feature: Self.scene, messages: messages,
+            modelId: SessionStore.shared.modelChoice(Self.scene), cacheKey: nil
+        )
         return reply.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -409,7 +417,7 @@ struct LearnGenerator {
             onStage("分段整理 \(idx + 1)/\(chunks.count)…")
             let obj = try await ask(
                 LearnPromptsV2.chunk(subject: subject, transcript: chunk, chunkNo: idx + 1, total: chunks.count),
-                feature: "summary", cacheKey: "learn-chunk-\(bvid)-\(cid)-\(idx)"
+                feature: "summary", cacheKey: nil
             )
             sectionJsons.append(contentsOf: obj.jarr("sections"))
             onProgress(0.06 + 0.68 * Double(idx + 1) / Double(chunks.count))
@@ -431,7 +439,7 @@ struct LearnGenerator {
             .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
         let reduced = try await ask(
             LearnPromptsV2.reduce(subject: subject, sectionSummaries: digestStr, videoTitle: title),
-            feature: "summary", cacheKey: "learn-reduce-\(bvid)-\(cid)"
+            feature: "summary", cacheKey: nil
         )
 
         let now = Date()

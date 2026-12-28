@@ -30,6 +30,9 @@ object BackendApi {
     private const val K_MID = "cloud_mid"
     // v2.5：最近一次「确认 B 站登录态可用」的时间。用于探测失败时兜底，避免误报过期。
     private const val K_COOKIE_OK_AT = "bili_cookie_ok_at"
+    // v3.6.3: 内测（beta）身份本地缓存。后端 user:<uid>.beta 是唯一权威，
+    // 这里只存最近一次同步结果，供 UI 立即显示与更新检查兜底。
+    private const val K_BETA = "beta_user"
 
     /** 后端返回的 402：积分不足。UI 据此引导签到/说明规则。 */
     class CreditsRequired(message: String) : Exception(message)
@@ -54,6 +57,13 @@ object BackendApi {
     fun saveAuthWithMid(ctx: Context, uid: String, token: String, mid: String) {
         prefs(ctx).edit().putString(K_UID, uid).putString(K_TOKEN, token)
             .putString(K_MID, mid).apply()
+    }
+
+    /** v3.6.3: 本地缓存的内测身份（后端为准，这里只做展示与兜底）。 */
+    fun isBetaUser(ctx: Context): Boolean = prefs(ctx).getBoolean(K_BETA, false)
+
+    fun saveBetaUser(ctx: Context, on: Boolean) {
+        prefs(ctx).edit().putBoolean(K_BETA, on).apply()
     }
 
     fun markPinSet(ctx: Context, set: Boolean) {
@@ -779,8 +789,36 @@ object BackendApi {
         call(ctx, "/api/file/delete", M.POST, JSONObject().put("id", id))
 
     // ---------- 检查更新 ----------
-    suspend fun updateCheck(ctx: Context, vc: Int): JSONObject =
-        call(ctx, "/api/update/check", M.GET, auth = false, query = mapOf("vc" to vc.toString()))
+    /**
+     * v3.6.3: 分平台 + 分通道。
+     * 带上 platform 与登录 token：后端按用户的内测身份决定能否看到 beta 通道的包。
+     * 未登录时 auth=false，退化为只看正式通道（与老行为一致）。
+     */
+    suspend fun updateCheck(ctx: Context, vc: Int, platform: String = "android"): JSONObject =
+        call(
+            ctx, "/api/update/check", M.GET,
+            auth = isAuthed(ctx),
+            query = mapOf("vc" to vc.toString(), "platform" to platform)
+        )
+
+    // ---------- 内测（beta）通道 ----------
+    /** 读取云端内测身份并同步到本地缓存。 */
+    suspend fun betaGet(ctx: Context): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val json = call(ctx, "/api/user/beta", M.GET, auth = true)
+            val on = json.optBoolean("beta", false)
+            saveBetaUser(ctx, on)
+            on
+        } catch (_: Exception) { isBetaUser(ctx) }
+    }
+
+    /** 切换内测身份：成功后写回本地缓存。 */
+    suspend fun betaSet(ctx: Context, on: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val json = call(ctx, "/api/user/beta", M.POST, JSONObject().put("beta", on), auth = true)
+        val v = json.optBoolean("beta", on)
+        saveBetaUser(ctx, v)
+        v
+    }
 
     /** Base64 编码文件字节（file/upload 用），避免 App 直接用 Java 8 Base64 之外的新 API。 */
     fun b64(bytes: ByteArray): String = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)

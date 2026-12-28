@@ -33,6 +33,76 @@ import androidx.compose.ui.unit.sp
  * 读取 [DanmakuConfig]（不透明度 / 显示区域 / 字号 / 字重 / 描边 / 时长 / 行高 / 类型屏蔽），
  * 与 PiliGlass 的 `DanmakuOption` 语义一致。
  */
+/**
+ * v3.6.3 — 弹幕文字渲染（描边 + 填充），播放器与设置预览共用。
+ *
+ * 旧版为什么「糊得要死」：
+ *   1. 描边宽度写死 1.5dp，在 3x 屏上约 4.5px，比 15sp 字的笔画还粗，
+ *      白字被一圈半透明黑边包住，笔画之间的空隙全被填平；
+ *   2. 描边色固定 0xB3（70%）黑，叠在亮色画面上就是一团灰雾；
+ *   3. 描边和填充各量一次，但描边用 Stroke(width*2) 画的是**整字轮廓**，
+ *      实际视觉上比预期粗一倍。
+ * 现在描边宽度按「字号的百分比」算（默认 6%），颜色/不透明度可调，
+ * 拉到 0 就完全关闭描边。
+ */
+internal object DanmakuTextRenderer {
+
+    fun weightOf(index: Int): FontWeight = when (index.coerceIn(0, 8)) {
+        0 -> FontWeight.W100
+        1 -> FontWeight.W200
+        2 -> FontWeight.W300
+        3 -> FontWeight.W400
+        4 -> FontWeight.W500
+        5 -> FontWeight.W600
+        6 -> FontWeight.W700
+        7 -> FontWeight.W800
+        else -> FontWeight.W900
+    }
+
+    /** 描边颜色：0 黑 / 1 白 / 2 深灰。 */
+    fun strokeColorOf(config: DanmakuConfig): Color {
+        val a = config.strokeAlpha.coerceIn(0f, 1f)
+        return when (config.strokeColor) {
+            1 -> Color.White.copy(alpha = a)
+            2 -> Color(0xFF2B2D33).copy(alpha = a)
+            else -> Color.Black.copy(alpha = a)
+        }
+    }
+
+    /** 量一次文字：返回（填充, 描边或 null）。描边关闭时第二项为 null。 */
+    fun measure(
+        measurer: TextMeasurer,
+        text: String,
+        color: Int,
+        isUp: Boolean,
+        fontSizeSp: Float,
+        fontWeight: Int,
+        config: DanmakuConfig,
+        density: androidx.compose.ui.unit.Density,
+    ): Pair<TextLayoutResult, TextLayoutResult?> {
+        val fillColor = when (color) {
+            0, 0xFFFFFF -> Color.White
+            else -> Color(0xFF000000.toInt() or color)
+        }
+        val base = TextStyle(
+            fontSize = fontSizeSp.sp,
+            fontWeight = if (isUp) FontWeight.Bold else weightOf(fontWeight),
+            color = fillColor,
+        )
+        val fill = measurer.measure(AnnotatedString(text), style = base, maxLines = 1)
+        if (!config.strokeOn) return fill to null
+        // 描边宽度 = 字号(sp) × 百分比，再按密度换成像素；上限 20% 字号，防止把字糊平。
+        val strokeSp = (fontSizeSp * config.strokeWidth / 100f).coerceIn(0f, fontSizeSp * 0.2f)
+        val strokePx = with(density) { strokeSp.sp.toPx() }.coerceAtLeast(0.6f)
+        val stroke = measurer.measure(
+            AnnotatedString(text),
+            style = base.copy(color = strokeColorOf(config), drawStyle = Stroke(width = strokePx)),
+            maxLines = 1,
+        )
+        return fill to stroke
+    }
+}
+
 @Composable
 fun DanmakuOverlay(
     items: List<DanmakuItem>,
@@ -64,7 +134,6 @@ fun DanmakuOverlay(
     val fontSp = 15f * config.fontScale
     val baseFontPx = with(density) { fontSp.sp.toPx() }
     val laneH = baseFontPx * config.lineHeight
-    val strokePx = with(density) { config.strokeWidth.dp.toPx() }
 
     LaunchedEffect(items, enabled, config) {
         while (true) {
@@ -95,7 +164,16 @@ fun DanmakuOverlay(
                                 5 -> 1
                                 else -> 0
                             }
-                            val pair = measure(measurer, d, fontSp, config.fontWeight, strokePx)
+                            val pair = DanmakuTextRenderer.measure(
+                                measurer = measurer,
+                                text = d.text,
+                                color = d.color,
+                                isUp = d.isUp,
+                                fontSizeSp = fontSp,
+                                fontWeight = config.fontWeight,
+                                config = config,
+                                density = density,
+                            )
                             val w = pair.first.size.width.toFloat()
                             val h = pair.first.size.height.toFloat()
                             val gap = 18f * density.density
@@ -137,7 +215,7 @@ fun DanmakuOverlay(
                 val x = if (f.reverse) -f.w + t * (size.width + f.w) else size.width - t * (size.width + f.w)
                 if (x > size.width || x + f.w < 0f) return@forEach
                 val y = f.lane * laneH + (laneH - f.h) / 2f
-                drawText(f.stroke, topLeft = Offset(x, y), alpha = alpha)
+                f.stroke?.let { drawText(it, topLeft = Offset(x, y), alpha = alpha) }
                 drawText(f.fill, topLeft = Offset(x, y), alpha = alpha)
             } else {
                 // PiliGlass 静态弹幕：淡入 120ms / 停留 / 淡出 120ms
@@ -152,7 +230,7 @@ fun DanmakuOverlay(
                 val x = (size.width - f.w) / 2f
                 val y = if (f.kind == 1) f.lane * laneH + (laneH - f.h) / 2f
                         else size.height - (f.lane + 1) * laneH + (laneH - f.h) / 2f
-                drawText(f.stroke, topLeft = Offset(x, y), alpha = a)
+                f.stroke?.let { drawText(it, topLeft = Offset(x, y), alpha = a) }
                 drawText(f.fill, topLeft = Offset(x, y), alpha = a)
             }
         }
@@ -174,7 +252,7 @@ private fun effectiveMode(mode: Int, c: DanmakuConfig): Int =
 
 private class Flying(
     val fill: TextLayoutResult,
-    val stroke: TextLayoutResult,
+    val stroke: TextLayoutResult?,
     val w: Float,
     val h: Float,
     val lane: Int,
@@ -183,41 +261,3 @@ private class Flying(
     val kind: Int,
     val reverse: Boolean,
 )
-
-private fun weightOf(index: Int): FontWeight = when (index.coerceIn(0, 8)) {
-    0 -> FontWeight.W100
-    1 -> FontWeight.W200
-    2 -> FontWeight.W300
-    3 -> FontWeight.W400
-    4 -> FontWeight.W500
-    5 -> FontWeight.W600
-    6 -> FontWeight.W700
-    7 -> FontWeight.W800
-    else -> FontWeight.W900
-}
-
-/** 量一次文字：返回（填充, 描边）两份布局。TextMeasurer 自带缓存。 */
-private fun measure(
-    measurer: TextMeasurer,
-    d: DanmakuItem,
-    fontSizeSp: Float,
-    fontWeight: Int,
-    strokePx: Float,
-): Pair<TextLayoutResult, TextLayoutResult> {
-    val color = when (d.color) {
-        0, 0xFFFFFF -> Color.White
-        else -> Color(0xFF000000.toInt() or d.color)
-    }
-    val base = TextStyle(
-        fontSize = fontSizeSp.sp,
-        fontWeight = if (d.isUp) FontWeight.Bold else weightOf(fontWeight),
-        color = color,
-    )
-    val fill = measurer.measure(AnnotatedString(d.text), style = base, maxLines = 1)
-    val stroke = measurer.measure(
-        AnnotatedString(d.text),
-        style = base.copy(color = Color(0xB3000000), drawStyle = Stroke(width = strokePx * 2f)),
-        maxLines = 1,
-    )
-    return fill to stroke
-}

@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -329,24 +330,29 @@ fun BiliLearnTabScreen(
 
                 val history = vm.history
                 if (history.isNotEmpty()) {
-                    item { SectionTitle("继续学习", "最近 ${history.size} 条") }
-                    items(history.take(8), key = { "h" + it.videoId }) { w ->
-                        val video = vm.vids.firstOrNull { v -> v.id == w.videoId }
-                        CourseRow(
-                            title = video?.title ?: "视频 ${w.videoId}",
-                            meta = buildString {
-                                if (video?.bvid?.isNotBlank() == true) append(video.bvid)
-                                if (w.progress > 0) {
-                                    if (isNotEmpty()) append(" · ")
-                                    append("看到 ").append(w.progress).append("%")
-                                }
-                            },
-                            onClick = {
+                    item { SectionTitle("继续学习", "最近 ${history.size} 条 · 左右滑动") }
+                    // v3.6.3: 历史记录改成横向滑动的单条封面/标题卡片，一屏一条，
+                    // 封面在上、标题在下，右侧露出下一张的边提示还能往左滑。
+                    item {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(end = 6.dp),
+                        ) {
+                            items(history.take(12), key = { "h" + it.videoId }) { w ->
+                                val video = vm.vids.firstOrNull { v -> v.id == w.videoId }
                                 val bvid = video?.bvid.orEmpty()
-                                if (bvid.isBlank()) openError = "这条历史缺少 BV 号，换一条试试"
-                                else opening = CoursePick(bvid, w.cid.takeIf { it > 0 }, video?.title.orEmpty())
-                            },
-                        )
+                                HistoryCoverCard(
+                                    title = video?.title ?: "视频 ${w.videoId}",
+                                    pic = video?.pic.orEmpty(),
+                                    progress = w.progress,
+                                    onClick = {
+                                        if (bvid.isBlank()) openError = "这条历史缺少 BV 号，换一条试试"
+                                        else opening = CoursePick(bvid, w.cid.takeIf { it > 0 }, video?.title.orEmpty())
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -497,6 +503,59 @@ private fun CourseRow(title: String, meta: String, onClick: () -> Unit) {
         if (meta.isNotBlank()) {
             Spacer(Modifier.height(3.dp))
             Text(meta, color = C.t2, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * v3.6.3: 「继续学习」的单条卡片——封面在上、标题在下，横向排布可左右滑动。
+ * 没有封面（老记录没落封面）时退化成品牌色占位块，卡片宽度固定，滑动时不会跳动。
+ */
+@Composable
+private fun HistoryCoverCard(title: String, pic: String, progress: Int, onClick: () -> Unit) {
+    val cover = remember(pic) { if (pic.startsWith("//")) "https:$pic" else pic }
+    TeakCard(
+        Modifier.width(188.dp),
+        onClick = onClick,
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(106.dp).background(C.soft),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (cover.isNotBlank()) {
+                coil.compose.AsyncImage(
+                    model = cover,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(Icons.Filled.MenuBook, contentDescription = null, tint = C.t3,
+                    modifier = Modifier.size(28.dp))
+            }
+            if (progress > 0) {
+                Box(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp)
+                        .background(C.line.copy(alpha = 0.55f))
+                ) {
+                    Box(
+                        Modifier.fillMaxHeight()
+                            .fillMaxWidth(progress.coerceIn(1, 100) / 100f)
+                            .background(C.brand)
+                    )
+                }
+            }
+        }
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(title, color = C.t1, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                if (progress > 0) "看到 $progress%" else "继续学习",
+                color = if (progress > 0) C.brand else C.t3,
+                fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

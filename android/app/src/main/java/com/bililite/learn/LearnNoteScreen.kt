@@ -247,6 +247,7 @@ private fun SetupPanel(
                         modifier = Modifier.padding(12.dp))
                 }
             }
+            item { LearnModelPickerRow() }
             item {
                 Button(
                     onClick = onStart,
@@ -263,6 +264,81 @@ private fun SetupPanel(
                 }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------- 生成模型选择
+/**
+ * v3.6.3: BiliLearn 笔记生成的模型选择。
+ *
+ * 选中的模型按场景 "learn" 存在本地（ModelChoice），AiClient 发请求时带上 modelId；
+ * 不选就是「跟随后端默认」。只在走内置服务且已授权时显示——自定义 API 用的是用户
+ * 自己在 AI 设置里填的模型名，这里选了也不生效，所以直接隐藏。
+ */
+@Composable
+private fun LearnModelPickerRow() {
+    val ctx = LocalContext.current.applicationContext
+    val store = remember(ctx) { com.bililite.ainotes.AiNotesStore(ctx) }
+    var config by remember { mutableStateOf<com.bililite.core.ModelChoice.Config?>(null) }
+    var builtIn by remember { mutableStateOf(false) }
+    var authed by remember { mutableStateOf(false) }
+    var showPicker by remember { mutableStateOf(false) }
+    var revision by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(revision) {
+        builtIn = withContext(Dispatchers.IO) {
+            runCatching { store.settings().builtIn }.getOrDefault(false)
+        }
+        authed = com.bililite.core.BackendApi.isAuthed(ctx)
+        if (builtIn && authed) {
+            val cfg = runCatching { com.bililite.core.ModelChoice.load(ctx) }.getOrNull()
+            config = cfg
+            if (cfg != null && cfg.models.length() > 0) {
+                com.bililite.core.ModelChoice.reconcile(ctx, "learn", cfg)
+            }
+        }
+    }
+    if (!builtIn || !authed) return
+
+    val selected = com.bililite.core.ModelChoice.selected(ctx, "learn")
+    val selName = selected?.let { id ->
+        (0 until (config?.models?.length() ?: 0)).firstNotNullOfOrNull { i ->
+            config?.models?.optJSONObject(i)?.takeIf { it.optString("id") == id }?.optString("name")
+        } ?: id
+    } ?: "默认模型（跟随后端）"
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = C.card,
+        border = androidx.compose.foundation.BorderStroke(1.dp, C.line),
+        modifier = Modifier.fillMaxWidth().teakClickable { showPicker = true }
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("生成模型", color = C.t1, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(2.dp))
+                Text(selName, color = C.t2, fontSize = 11.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(10.dp))
+            Text("更换", color = C.brand, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+
+    if (showPicker) {
+        com.bililite.ainotes.ModelPickerDialog(
+            models = config?.models,
+            currentId = selected,
+            onPick = { id ->
+                com.bililite.core.ModelChoice.save(ctx, "learn", id)
+                revision++
+                showPicker = false
+            },
+            onDismiss = { showPicker = false }
+        )
     }
 }
 

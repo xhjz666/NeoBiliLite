@@ -802,7 +802,13 @@ private fun InfoPanel(
                             }
                             items(comments.size, key = { "cm:${comments[it].id}:$it" }) { index ->
                                 Column {
-                                    CommentRow(comments[index])
+                                    CommentRow(
+                                        item = comments[index],
+                                        replyLoader = { root, pn ->
+                                            val data = api.replyThread(videoAid, root, pn).optJSONObject("data")
+                                            parseReplyList(data?.optJSONArray("replies"), upMid)
+                                        },
+                                    )
                                     if (index < comments.lastIndex) HorizontalDivider(color = C.line)
                                 }
                             }

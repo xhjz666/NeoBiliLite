@@ -46,6 +46,9 @@ struct LearnView: View {
     @State private var errorText = ""
     @State private var openedNote: LearnNote?
     @State private var showLibrary = false
+    // v3.6.3: BiliLearn 笔记生成可自选模型（场景 learn），不选=跟随后端默认
+    @State private var models: [ModelInfo] = []
+    @State private var learnModel: String?
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -71,17 +74,24 @@ struct LearnView: View {
                     }
                 }
                 if !history.isEmpty {
-                    sectionTitle("继续学习", trailing: "最近 \(history.count) 条")
-                    ForEach(Array(history.enumerated()), id: \.element.bvid) { _, item in
-                        let rec = item.record
-                        let pct = rec.duration > 0 ? Int(min(100, max(0, rec.secs / rec.duration * 100))) : 0
-                        rowCard(
-                            title: rec.title.isEmpty ? item.bvid : rec.title,
-                            meta: pct > 0 ? "\(item.bvid) · 看到 \(pct)%" : item.bvid
-                        ) {
-                            searchFocused = false
-                            Task { await startGenerate(bvid: item.bvid, title: rec.title, cid: rec.cid) }
+                    sectionTitle("继续学习", trailing: "最近 \(history.count) 条 · 左右滑动")
+                    // v3.6.3: 历史记录改成横向滑动的单条封面/标题卡片（与 Android 对齐）
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(Array(history.enumerated()), id: \.element.bvid) { _, item in
+                                let rec = item.record
+                                let pct = rec.duration > 0 ? Int(min(100, max(0, rec.secs / rec.duration * 100))) : 0
+                                historyCard(
+                                    title: rec.title.isEmpty ? item.bvid : rec.title,
+                                    pic: rec.pic,
+                                    progress: pct
+                                ) {
+                                    searchFocused = false
+                                    Task { await startGenerate(bvid: item.bvid, title: rec.title, cid: rec.cid) }
+                                }
+                            }
                         }
+                        .padding(.trailing, 6)
                     }
                 }
                 HStack(alignment: .center, spacing: 8) {
@@ -128,6 +138,7 @@ struct LearnView: View {
         .task {
             reload()
             if SessionStore.shared.isLoggedIn { await app.bili.ensureBuvid() }
+            await loadModels()
         }
         .fullScreenCover(item: $openedNote, onDismiss: { reload() }) { note in
             // v3.6.2：结构化笔记走六大分区详情；旧版 markdown 笔记走兼容详情。
@@ -269,6 +280,33 @@ struct LearnView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .background(C.soft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                // v3.6.3: 生成模型自选（场景 learn），与 Android 学习页一致
+                if !models.isEmpty {
+                    HStack(spacing: 8) {
+                        Text("生成模型")
+                            .font(.system(size: 12))
+                            .foregroundStyle(C.t2)
+                        Spacer()
+                        Menu {
+                            Button("跟随默认") { pickModel(nil) }
+                            ForEach(models) { m in
+                                Button(m.name) { pickModel(m.id) }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "cpu")
+                                    .font(.system(size: 11))
+                                Text(learnModelName)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 9))
+                            }
+                            .foregroundStyle(C.brand)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
                 if SessionStore.shared.guest && !SessionStore.shared.isLoggedIn {
                     Text("游客模式不能调用 AI，选课与笔记仍可查看")
                         .font(.system(size: 11))
@@ -356,6 +394,55 @@ struct LearnView: View {
         .buttonStyle(.plain)
     }
 
+    /// v3.6.3: 「继续学习」单条卡片——封面在上、标题在下，横向排布可左右滑动。
+    private func historyCard(title: String, pic: String, progress: Int, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack(alignment: .bottomLeading) {
+                    CoverImage(url: URL(string: fixURL(pic)))
+                        .frame(width: 188, height: 106)
+                        .clipShape(RoundedRectangle(cornerRadius: 0, style: .continuous))
+                    if progress > 0 {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Rectangle()
+                                    .fill(C.line.opacity(0.55))
+                                Rectangle()
+                                    .fill(C.brand)
+                                    .frame(width: geo.size.width * CGFloat(min(max(progress, 1), 100)) / 100)
+                            }
+                        }
+                        .frame(height: 3)
+                    }
+                }
+                .frame(width: 188, height: 106)
+                .background(C.soft)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(C.t1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(progress > 0 ? "看到 \(progress)%" : "继续学习")
+                        .font(.system(size: 11))
+                        .foregroundStyle(progress > 0 ? C.brand : C.t3)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+            }
+            .frame(width: 188, alignment: .leading)
+            .background(C.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(C.line.opacity(0.6), lineWidth: 0.8)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
     private func hitMeta(_ v: Video) -> String {
         var parts: [String] = []
         if !v.upName.isEmpty { parts.append(v.upName) }
@@ -377,7 +464,32 @@ struct LearnView: View {
 
     private func reload() {
         notes = NoteStore.load().sorted { $0.updatedAt > $1.updatedAt }
-        history = WatchStore.recent(limit: 8)
+        history = WatchStore.recent(limit: 12)
+    }
+
+    // MARK: - v3.6.3 模型选择（场景 learn）
+
+    private var learnModelName: String {
+        if let id = learnModel, let m = models.first(where: { $0.id == id }) { return m.name }
+        return "默认模型"
+    }
+
+    private func pickModel(_ id: String?) {
+        learnModel = id
+        SessionStore.shared.setModelChoice("learn", id)
+    }
+
+    /// 拉后端模型列表；本地存的选择若已下架则自动回落默认（与 Android reconcile 一致）。
+    private func loadModels() async {
+        guard let sc = try? await app.backend.scenes() else { return }
+        models = sc.models
+        let saved = SessionStore.shared.modelChoice("learn")
+        if let saved, !sc.models.contains(where: { $0.id == saved }) {
+            SessionStore.shared.setModelChoice("learn", nil)
+            learnModel = nil
+        } else {
+            learnModel = saved
+        }
     }
 
     private func submit() {
@@ -740,7 +852,9 @@ struct LearnNoteDetailView: View {
                 ["role": "user", "content": LearnPrompts.quizPrompt(noteMarkdown: note.markdown)]
             ]
             let reply = try await app.backend.aiChatStream(
-                feature: "quiz", messages: payload, modelId: nil, cacheKey: nil,
+                // v3.6.3: BiliLearn 内所有生成统一走 learn 场景，并带上用户自选模型
+                feature: "learn", messages: payload,
+                modelId: SessionStore.shared.modelChoice("learn"), cacheKey: nil,
                 onThinking: { _ in }, onDelta: { _ in }
             )
             let qs = parseQuizJSON(reply)

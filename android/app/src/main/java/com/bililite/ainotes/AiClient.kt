@@ -108,6 +108,8 @@ class AiClient(private val store: AiNotesStore) {    suspend fun send(
             AiRequestMode.SUMMARY -> "summary"
             AiRequestMode.ASK -> "ask"
             AiRequestMode.FOLLOW_UP -> "ask"
+            // v3.6.3: BiliLearn 笔记生成是独立场景，可在学习页单独选模型
+            AiRequestMode.LEARN -> "learn"
         }
         if (prompt.length > MAX_PROMPT_CHARS) throw AiNotesException("问题内容过长，请缩短后重试")
         if (subtitleText != null && subtitleText.length > MAX_SUBTITLE_CHARS) throw AiNotesException("字幕内容过长，请缩短后重试")
@@ -160,20 +162,10 @@ class AiClient(private val store: AiNotesStore) {    suspend fun send(
         // v1.2.0 feat: 用户在该场景选择过模型则用选择值，否则 null 让后端用默认模型
         val modelId = com.bililite.core.ModelChoice.selected(ctx, feature)
         if (visualNotes.isNotBlank()) onStage("汇总要点")
-        // v2.1 feat: 云端记忆 —— 总结先问 Workers，有现成总结就直接显示，不再生成
-        // v2.1.1 fix: 多分P带 -P{n} 后缀（TXT 名=summary-video-BVxxx-P2），单分P保持纯 BV 号
-        val cacheKey = if (isSummary && bvid.isNotBlank()) bvid + partLabel else null
-        val cachedHit: String? = if (cacheKey != null) {
-            val hit = com.bililite.core.BackendApi.cacheGet(ctx, "summary", cacheKey)
-            if (!hit.isNullOrBlank()) {
-                onStage("已命中云端记忆")
-                onDelta(hit.trim())
-                hit.trim()
-            } else null
-        } else null
-        val reply: String = if (cachedHit != null) {
-            cachedHit
-        } else {
+        // v3.6.3: 服务端不再存储视频总结（后端已关闭 summary 缓存）。
+        // 每次总结都重新生成；生成结果只落本地 AiNotesStore，不再读写云端记忆。
+        val cacheKey: String? = null
+        val reply: String = run {
             // v2.9.0: 不再给输出设 max_tokens 上限。
             // 推理模型思考多长就写多长，花多少 token 就扣多少积分（余额可以为负）；
             // 设预算只会换来「思考把额度吃光、正文一个字没有」。
@@ -228,10 +220,6 @@ class AiClient(private val store: AiNotesStore) {    suspend fun send(
                 throw AiNotesException(THINKING_ONLY_HINT)
             }
             if (gen.isEmpty()) throw AiNotesException(NO_TEXT_HINT)
-            // v2.1 feat: 生成成功写入云端记忆（服务端也会随 cacheKey 自动存一份，双保险）
-            if (cacheKey != null) {
-                try { com.bililite.core.BackendApi.cachePut(ctx, "summary", cacheKey, gen) } catch (_: Exception) {}
-            }
             gen
         }
         val assistantMessage = AiChatMessage(
@@ -450,6 +438,8 @@ class AiClient(private val store: AiNotesStore) {    suspend fun send(
         val summary = past.lastOrNull { it.role == AiRole.ASSISTANT && it.kind == AiMessageKind.SUMMARY }
         val history = when (mode) {
             AiRequestMode.SUMMARY -> emptyList()
+            // v3.6.3: BiliLearn 生成是独立任务，不带历史上下文，避免上一轮内容污染本轮 JSON
+            AiRequestMode.LEARN -> emptyList()
             AiRequestMode.ASK -> listOfNotNull(summary)
             AiRequestMode.FOLLOW_UP -> (listOfNotNull(summary) + recent).distinctBy { it.id }
         }

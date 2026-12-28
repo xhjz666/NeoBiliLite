@@ -455,17 +455,20 @@ private fun BiliAppContent() {
             val pkg = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             @Suppress("DEPRECATION")
             val vc = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode.toInt() else pkg.versionCode
-            val result = com.bililite.core.BackendApi.updateCheck(ctx, vc)
+            // v3.6.3: 带上 platform=android 与登录 token，后端按内测身份决定是否给 beta 包。
+            val result = com.bililite.core.BackendApi.updateCheck(ctx, vc, "android")
             if (result.optBoolean("update", false)) {
                 val latest = result.optJSONObject("latest")
                 val name = latest?.optString("name").orEmpty()
                 val notes = latest?.optString("notes").orEmpty()
                 val installed = pkg.versionName.orEmpty().ifBlank { vc.toString() }
+                val isBeta = result.optString("channel", "stable") == "beta"
                 val versions = if (name.isBlank()) "当前版本 $installed" else "当前版本 $installed → $name"
-                updateNotes = versions to notes.ifBlank { "有新版本可用，请前往下载更新。" }
+                val head = if (isBeta) "【内测版】" else ""
+                updateNotes = versions to (head + notes.ifBlank { "有新版本可用，请前往下载更新。" })
                 // v3.5.1: 后端 update/check 原本就返回 apkUrl，但旧弹窗只有「知道了」用不上；
-                // 这里对齐上：能拿到下载地址时给出「下载更新」按钮。
-                val apk = result.optString("apkUrl", "")
+                // 这里对齐上：能拿到下载地址时给出「下载更新」按钮。新字段 downloadUrl 优先。
+                val apk = result.optString("downloadUrl", "").ifBlank { result.optString("apkUrl", "") }
                 updateApkUrl = when {
                     apk.isBlank() -> null
                     apk.startsWith("http://") || apk.startsWith("https://") -> apk

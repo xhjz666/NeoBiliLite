@@ -14,6 +14,10 @@ struct ProfileView: View {
     @State private var updateMessage = ""
     @State private var showUpdateAlert = false
     @State private var showLogoutConfirm = false
+    @State private var showBeta = false
+    @State private var betaOn = SessionStore.shared.betaUser
+    @State private var betaBusy = false
+    @State private var betaMsg = ""
     @State private var noteCount = 0
     @State private var shotCount = 0
     @State private var chatCount = 0
@@ -36,6 +40,10 @@ struct ProfileView: View {
         }
         .task {
             await app.refreshCredits()
+            // v3.6.3: 与云端对齐一次内测身份（后端为准）
+            if app.loggedIn && !app.guest {
+                betaOn = await app.backend.betaGet()
+            }
         }
         .onAppear {
             noteCount = NoteStore.load().count
@@ -45,6 +53,55 @@ struct ProfileView: View {
         .sheet(isPresented: $showPinSetup) {
             PinSetupSheet()
                 .environmentObject(app)
+        }
+        // v3.6.3: 内测通道开关
+        .sheet(isPresented: $showBeta) {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(betaOn
+                         ? "退出后，你将只收到正式版更新，不再提前拿到 beta 包。"
+                         : "加入后可以更快拿到更新、提前体验新功能。beta 版可能存在意料之外的 bug，适合愿意帮忙试错的人。随时可以退出。")
+                        .font(.system(size: 13))
+                        .foregroundStyle(C.t2)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if app.guest {
+                        Text("当前是游客模式，请先登录 B 站账号后再加入内测。")
+                            .font(.system(size: 12))
+                            .foregroundStyle(C.brand)
+                    }
+                    if !betaMsg.isEmpty {
+                        Text(betaMsg)
+                            .font(.system(size: 12))
+                            .foregroundStyle(C.t2)
+                    }
+
+                    Button {
+                        Task { await toggleBeta() }
+                    } label: {
+                        Text(betaBusy ? "处理中…" : (betaOn ? "退出内测" : "加入内测"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(C.brand, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(betaBusy || app.guest)
+
+                    Spacer()
+                }
+                .padding(18)
+                .background(C.bg)
+                .navigationTitle(betaOn ? "退出内测" : "成为内测用户")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("关闭") { showBeta = false }
+                    }
+                }
+            }
+            .environmentObject(app)
         }
         .sheet(isPresented: $showWatchHistory) {
             WatchHistorySheet()
@@ -366,6 +423,13 @@ struct ProfileView: View {
                 entryRow(icon: "arrow.down.circle", title: "检查更新", value: "") {
                     Task { await checkUpdate() }
                 }
+                entryRow(
+                    icon: "testtube.2",
+                    title: "内测通道",
+                    value: betaOn ? "已加入 · 会收到 beta 版更新" : "未加入 · 只收到正式版更新"
+                ) {
+                    showBeta = true
+                }
                 entryRow(icon: "server.rack", title: "AI 后端", value: "api.375969.xyz") {
                     app.showToast("所有 AI Key 仅保存在云端后端")
                 }
@@ -373,19 +437,33 @@ struct ProfileView: View {
         }
     }
 
+    private func toggleBeta() async {
+        betaBusy = true
+        betaMsg = ""
+        do {
+            let now = try await app.backend.betaSet(!betaOn)
+            betaOn = now
+            betaMsg = now ? "已加入内测，下次检查更新会带上 beta 通道。" : "已退出内测。"
+        } catch {
+            betaMsg = "操作失败：\(error.localizedDescription)"
+        }
+        betaBusy = false
+    }
+
     private func checkUpdate() async {
         do {
-            let j = try await app.backend.updateCheck(vc: 40)
+            let j = try await app.backend.updateCheck(vc: 40, platform: "ios")
             if j.jbool("update") {
                 let latest = j.jobj("latest") ?? [:]
                 let name = latest.jstr("name")
                 let notes = latest.jstr("notes")
-                let apk = j.jstr("apkUrl")
-                var msg = "发现新版本：\(name.isEmpty ? "新版本" : name)\n\n\(notes)"
-                if !apk.isEmpty { msg += "\n\nAndroid 安装包：\(apk)" }
+                let isBeta = j.jstr("channel") == "beta"
+                let dl = j.jstr("downloadUrl").isEmpty ? j.jstr("apkUrl") : j.jstr("downloadUrl")
+                var msg = (isBeta ? "【内测版】" : "") + "发现新版本：\(name.isEmpty ? "新版本" : name)\n\n\(notes)"
+                if !dl.isEmpty { msg += "\n\n安装包：\(BackendApi.baseURL)\(dl)" }
                 updateMessage = msg
             } else {
-                updateMessage = "当前已是最新版本（3.5.1 / 40）。"
+                updateMessage = "当前已是最新版本（iOS）。"
             }
         } catch {
             updateMessage = "检查更新失败：\(error.localizedDescription)"

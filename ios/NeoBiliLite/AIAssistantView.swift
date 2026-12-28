@@ -389,7 +389,8 @@ struct AIAssistantView: View {
         let feature = asSummary ? "summary" : "ask"
         let modelId = selectedModel ?? defaultModels[feature]
         let payload = buildPayload()
-        let cacheKey: String? = (asSummary && video != nil) ? bvid : nil
+        // v3.6.3: 服务端不再存储视频总结，每次都重新生成，结果只落本地。
+        let cacheKey: String? = nil
 
         do {
             _ = try await app.backend.aiChatStream(

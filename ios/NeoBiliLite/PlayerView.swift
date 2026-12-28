@@ -292,14 +292,22 @@ struct FlyingDanmaku: Identifiable {
     let color: Color
     let lane: Int
     let born: Date
+    /// 0=滚动 1=顶部固定 2=底部固定
+    let kind: Int
 }
 
 struct DanmakuOverlay: View {
     let items: [DanmakuItem]
     let currentTime: Double
+    let config: DanmakuConfig
     @State private var flying: [FlyingDanmaku] = []
     @State private var index = 0
     @State private var lastTime: Double = 0
+
+    /// 单行高度 = 字号 × 行高。
+    private var laneHeight: CGFloat {
+        15 * CGFloat(config.fontScale) * CGFloat(config.lineHeight)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -307,17 +315,28 @@ struct DanmakuOverlay: View {
                 ZStack(alignment: .topLeading) {
                     ForEach(flying) { f in
                         let elapsed = ctx.date.timeIntervalSince(f.born)
-                        let total = 7.5
-                        let progress = min(1.0, max(0.0, elapsed / total))
-                        let x = geo.size.width - CGFloat(progress) * (geo.size.width + 340)
-                        Text(f.text)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(f.color)
-                            .shadow(color: Color.black.opacity(0.65), radius: 1.5)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .offset(x: x, y: CGFloat(f.lane) * 28 + 46)
-                            .opacity(progress >= 1.0 ? 0 : 1)
+                        if f.kind == 0 {
+                            let total = max(1.0, config.scrollDuration)
+                            let progress = min(1.0, max(0.0, elapsed / total))
+                            let x = geo.size.width - CGFloat(progress) * (geo.size.width + 340)
+                            DanmakuText(text: f.text, color: f.color, config: config)
+                                .offset(x: x, y: CGFloat(f.lane) * laneHeight + 46)
+                                .opacity(progress >= 1.0 ? 0 : 1)
+                        } else {
+                            let total = max(1.0, config.staticDuration)
+                            let fade = 0.12
+                            let a: Double = {
+                                if elapsed < fade { return max(0, elapsed / fade) }
+                                if elapsed > total - fade { return max(0, (total - elapsed) / fade) }
+                                return 1
+                            }()
+                            DanmakuText(text: f.text, color: f.color, config: config)
+                                .frame(width: geo.size.width, alignment: .center)
+                                .offset(y: f.kind == 1
+                                        ? CGFloat(f.lane) * laneHeight + 46
+                                        : geo.size.height - CGFloat(f.lane + 1) * laneHeight - 46)
+                                .opacity(elapsed >= total ? 0 : a)
+                        }
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -335,27 +354,60 @@ struct DanmakuOverlay: View {
                 flying.removeAll()
             }
             lastTime = t
+            let lanes = max(1, min(32, Int(geoLanes())))
             while index < items.count && items[index].time <= t {
                 let item = items[index]
                 index += 1
                 if t - item.time > 1.5 { continue }
-                if item.mode > 3 { continue }
+                guard shouldShow(item) else { continue }
+                let mode = effectiveMode(item.mode)
+                let kind: Int
+                switch mode {
+                case 4: kind = 2
+                case 5: kind = 1
+                default: kind = 0
+                }
+                let lane = kind == 0 ? Int.random(in: 0..<lanes) : Int.random(in: 0..<max(1, lanes / 2))
                 let f = FlyingDanmaku(
                     text: item.text,
                     color: Color(hex: item.color),
-                    lane: Int.random(in: 0..<7),
-                    born: Date()
+                    lane: lane,
+                    born: Date(),
+                    kind: kind
                 )
                 flying.append(f)
                 let fid = f.id
-                DispatchQueue.main.asyncAfter(deadline: .now() + 7.8) {
+                let life = (kind == 0 ? config.scrollDuration : config.staticDuration) + 0.3
+                DispatchQueue.main.asyncAfter(deadline: .now() + life) {
                     flying.removeAll { $0.id == fid }
                 }
             }
-            if flying.count > 60 {
-                flying.removeFirst(flying.count - 60)
+            let cap = config.massiveMode ? 120 : 60
+            if flying.count > cap {
+                flying.removeFirst(flying.count - cap)
             }
         }
+    }
+
+    /// 依据显示区域估算可用行数（用固定参考高度，避免在 body 里读 GeometryProxy）。
+    private func geoLanes() -> CGFloat {
+        let refHeight: CGFloat = 420
+        return max(1, refHeight * CGFloat(config.showArea) / laneHeight)
+    }
+
+    private func shouldShow(_ d: DanmakuItem) -> Bool {
+        let mode = d.mode
+        if mode == 7 || mode == 8 || mode == 9 { return !config.blockTypes.contains(7) }
+        if mode == 4 { return !config.blockTypes.contains(4) }
+        if mode == 5 { return !config.blockTypes.contains(5) }
+        if config.blockTypes.contains(2) { return false }
+        if config.blockTypes.contains(6) && d.color != 0 && d.color != 0xFFFFFF { return false }
+        return !d.text.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private func effectiveMode(_ mode: Int) -> Int {
+        if config.static2Scroll && (mode == 4 || mode == 5) { return 1 }
+        return mode
     }
 
     private func firstIndex(after t: Double) -> Int {
@@ -427,6 +479,9 @@ struct PlayerView: View {
     @State private var playlist: [Video] = []
     @State private var danmakuOn = true
     @State private var danmaku: [DanmakuItem] = []
+    @State private var dmConfig = DanmakuConfigStore.load()
+    @State private var showDmSettings = false
+    @State private var showComments = false
     @State private var seeking = false
     @State private var seekValue: Double = 0
     @State private var toast: String?
@@ -450,7 +505,7 @@ struct PlayerView: View {
                         }
                     }
                 if danmakuOn && !danmaku.isEmpty {
-                    DanmakuOverlay(items: danmaku, currentTime: engine.currentTime)
+                    DanmakuOverlay(items: danmaku, currentTime: engine.currentTime, config: dmConfig)
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                 }
@@ -511,6 +566,16 @@ struct PlayerView: View {
                 cid: cid,
                 autoSummary: mode.autoSummary
             )
+            .environmentObject(app)
+        }
+        .sheet(isPresented: $showComments) {
+            CommentsSheet(aid: activeVideo.id, upMid: activeVideo.upId)
+                .environmentObject(app)
+        }
+        .sheet(isPresented: $showDmSettings) {
+            DanmakuSettingsSheet(initial: dmConfig) { cfg in
+                dmConfig = cfg
+            }
             .environmentObject(app)
         }
         .sheet(isPresented: $showPlaylist) {
@@ -615,6 +680,12 @@ struct PlayerView: View {
                     }
                     iconButton(danmakuOn ? "text.bubble.fill" : "text.bubble") {
                         danmakuOn.toggle()
+                    }
+                    iconButton("slider.horizontal.3") {
+                        showDmSettings = true
+                    }
+                    iconButton("bubble.left.and.bubble.right") {
+                        showComments = true
                     }
                     iconButton("camera.fill") {
                         takeShot()
@@ -777,9 +848,10 @@ struct PlayerView: View {
     private func loadStream(start: Double) async {
         let bvid = activeVideo.bvid
         let title = activeVideo.title
+        let pic = activeVideo.pic
         let useCid = cid
         await engine.load(bili: app.bili, bvid: bvid, cid: useCid, qn: selectedQn, startAt: start) { secs, dur in
-            WatchStore.record(bvid: bvid, cid: useCid, secs: secs, duration: dur, title: title)
+            WatchStore.record(bvid: bvid, cid: useCid, secs: secs, duration: dur, title: title, pic: pic)
         }
         stream = engine.stream
     }

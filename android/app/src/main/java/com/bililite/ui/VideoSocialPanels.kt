@@ -3,7 +3,10 @@ package com.bililite.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,11 +15,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +36,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bililite.core.C
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
 import com.bililite.core.teakClickable
@@ -54,6 +67,11 @@ data class CommentReply(
     val author: String,
     val content: String,
     val isUp: Boolean,
+    val avatar: String = "",
+    val like: Int = 0,
+    val ctime: Long = 0L,
+    /** 回复对象昵称（「回复 @某某」），自己开楼时为空。 */
+    val replyTo: String = "",
 )
 
 /** 一条评论（顶层评论，带楼中楼数量与预览回复）。 */
@@ -127,23 +145,6 @@ fun parseComments(data: JSONObject?, upMid: String): List<CommentItem> {
         val mid = member?.optString("mid", "").orEmpty()
         // v3.3.0: 楼中楼。B 站 /x/v2/reply 会在每条评论里带最多 3 条 replies，
         // 不额外请求就能让用户看到回复内容（大up主的置顶回复通常就在里面）。
-        val replies = ArrayList<CommentReply>()
-        o.optJSONArray("replies")?.let { ra ->
-            for (j in 0 until ra.length()) {
-                val ro = ra.optJSONObject(j) ?: continue
-                val rm = ro.optJSONObject("member")
-                val rc = ro.optJSONObject("content")?.optString("message", "").orEmpty()
-                if (rc.isBlank()) continue
-                replies.add(
-                    CommentReply(
-                        id = ro.optLong("rpid", 0L),
-                        author = rm?.optString("uname", "匿名").orEmpty().ifBlank { "匿名" },
-                        content = rc,
-                        isUp = upMid.isNotBlank() && rm?.optString("mid", "") == upMid,
-                    )
-                )
-            }
-        }
         out.add(
             CommentItem(
                 id = o.optLong("rpid", 0L),
@@ -154,7 +155,34 @@ fun parseComments(data: JSONObject?, upMid: String): List<CommentItem> {
                 ctime = o.optLong("ctime", 0L),
                 replyCount = o.optInt("rcount", 0),
                 isUp = upMid.isNotBlank() && mid == upMid,
-                replies = replies,
+                replies = parseReplyList(o.optJSONArray("replies"), upMid),
+            )
+        )
+    }
+    return out
+}
+
+/** 把一段 replies 数组解析成楼中楼回复列表（主评论与楼中楼分页共用同一结构）。 */
+fun parseReplyList(arr: org.json.JSONArray?, upMid: String): List<CommentReply> {
+    if (arr == null) return emptyList()
+    val out = ArrayList<CommentReply>(arr.length())
+    for (j in 0 until arr.length()) {
+        val ro = arr.optJSONObject(j) ?: continue
+        val rm = ro.optJSONObject("member")
+        val rc = ro.optJSONObject("content")?.optString("message", "").orEmpty()
+        if (rc.isBlank()) continue
+        // 回复对象：reply_to_member 是被回复的人；自己开楼时该字段为空
+        val replyTo = ro.optJSONObject("reply_to_member")?.optString("uname", "").orEmpty()
+        out.add(
+            CommentReply(
+                id = ro.optLong("rpid", 0L),
+                author = rm?.optString("uname", "匿名").orEmpty().ifBlank { "匿名" },
+                content = rc,
+                isUp = upMid.isNotBlank() && rm?.optString("mid", "") == upMid,
+                avatar = rm?.optString("avatar", "").orEmpty(),
+                like = ro.optInt("like", 0),
+                ctime = ro.optLong("ctime", 0L),
+                replyTo = replyTo,
             )
         )
     }
@@ -204,9 +232,44 @@ internal fun DanmakuRow(item: DanmakuItem, onClick: () -> Unit) {
     }
 }
 
-/** 评论行：头像 + 昵称 + 正文 + 点赞数。 */
+/** 评论行：头像 + 昵称 + 正文 + 点赞数。楼中楼可展开、可翻页。 */
 @Composable
-internal fun CommentRow(item: CommentItem) {
+internal fun CommentRow(
+    item: CommentItem,
+    /** 拉楼中楼第 pn 页；由调用方提供（播放器持有 api 与 oid）。 */
+    replyLoader: (suspend (root: Long, pn: Int) -> List<CommentReply>)? = null,
+) {
+    var expanded by remember(item.id) { mutableStateOf(false) }
+    var replies by remember(item.id) { mutableStateOf(item.replies) }
+    var loading by remember(item.id) { mutableStateOf(false) }
+    var page by remember(item.id) { mutableIntStateOf(1) }
+    var error by remember(item.id) { mutableStateOf("") }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    fun loadMore() {
+        val loader = replyLoader ?: return
+        if (loading) return
+        loading = true
+        error = ""
+        // 预览已经带了前几条：第一页补齐时仍从第 1 页拉，靠 distinctBy 去重
+        val next = if (expanded) page + 1 else 1
+        scope.launch {
+            try {
+                val fresh = withContext(Dispatchers.IO) { loader(item.id, next) }
+                val merged = (replies + fresh).distinctBy { it.id }
+                replies = merged
+                page = next
+                if (fresh.isEmpty()) error = "没有更多回复了"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = "回复加载失败，点一下重试"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
         if (item.avatar.isNotBlank()) {
             coil.compose.AsyncImage(
@@ -232,7 +295,8 @@ internal fun CommentRow(item: CommentItem) {
             Text(item.content, color = C.t1, fontSize = 13.sp, lineHeight = 19.sp)
             // v3.3.0: 楼中楼预览——回复内容直接铺在评论下面，缩进 + 浅底，
             // 一眼能看出「谁回了谁」，不用再点进二级页。
-            if (item.replies.isNotEmpty()) {
+            // v3.6.3: 以前「共 N 条回复」点了没反应；现在整块可点，展开后逐页加载全部回复。
+            if (item.replyCount > 0 || replies.isNotEmpty()) {
                 Column(
                     Modifier.padding(top = 7.dp).fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
@@ -240,7 +304,7 @@ internal fun CommentRow(item: CommentItem) {
                         .padding(horizontal = 9.dp, vertical = 7.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    item.replies.take(3).forEach { reply ->
+                    replies.forEach { reply ->
                         Row(verticalAlignment = Alignment.Top) {
                             Text(
                                 reply.author, color = if (reply.isUp) C.brand else C.t2,
@@ -255,14 +319,43 @@ internal fun CommentRow(item: CommentItem) {
                                         modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp))
                                 }
                             }
+                            if (reply.replyTo.isNotBlank()) {
+                                Spacer(Modifier.width(4.dp))
+                                Text("回复 @${reply.replyTo}", color = C.t3, fontSize = 10.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 96.dp))
+                            }
                             Spacer(Modifier.width(6.dp))
                             Text(reply.content, color = C.t2, fontSize = 12.sp, lineHeight = 17.sp,
                                 modifier = Modifier.weight(1f))
                         }
                     }
-                    if (item.replyCount > item.replies.size) {
-                        Text("共 ${item.replyCount} 条回复", color = C.brand, fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium)
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                            .teakClickable {
+                                if (!expanded) {
+                                    expanded = true
+                                    // 预览只有前几条时，直接补齐第一页
+                                    if (replies.size < item.replyCount) loadMore()
+                                } else {
+                                    loadMore()
+                                }
+                            }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            when {
+                                loading -> "正在加载回复…"
+                                error.isNotBlank() -> error
+                                !expanded -> "共 ${item.replyCount} 条回复 · 点击展开"
+                                replies.size < item.replyCount -> "已显示 ${replies.size}/${item.replyCount} 条 · 加载更多"
+                                else -> "已显示全部 ${replies.size} 条回复"
+                            },
+                            color = if (error.isNotBlank()) C.t3 else C.brand,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
                 }
             }

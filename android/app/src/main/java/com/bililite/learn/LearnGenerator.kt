@@ -11,6 +11,7 @@ package com.bililite.learn
 
 import com.bililite.ainotes.AiClient
 import com.bililite.ainotes.AiRequestMode
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,23 +36,68 @@ object LearnGenerator {
         return chunks
     }
 
-    /** 一次 AI 调用：发送 prompt，拿到纯文本回复并做 JSON 容错解析。 */
+    /**
+     * 一次 AI 调用：发送 prompt，拿到纯文本回复并做 JSON 容错解析。
+     *
+     * v3.6.3 修复「进度一直卡在 4%」：
+     *  1. 旧版不传 onThinking/onStage，等待期间界面完全没有反馈——推理模型可能先思考几分钟，
+     *     用户只看到 4% 一动不动，误以为卡死。现在把思考增量透出成 stage 文案。
+     *  2. 旧版没有任何超时保护：上游挂住时任务会永远停在第一段。现在单次调用 6 分钟硬超时，
+     *     超时抛明确错误，任务转 failed 并提示重试，而不是无限等待。
+     */
     private suspend fun askJson(
         client: AiClient, bvid: String, cid: Long, title: String,
-        prompt: String
+        prompt: String,
+        onStage: (String) -> Unit = {},
     ): JSONObject = try {
-        val res = client.send(
-            bvid = bvid, cid = cid, title = title, prompt = LearnPrompts.SYSTEM_PROMPT + "\n\n" + prompt,
-            mode = AiRequestMode.ASK
-        )
+        val res = kotlinx.coroutines.withTimeout(ASK_TIMEOUT_MS) {
+            client.send(
+                bvid = bvid, cid = cid, title = title,
+                prompt = LearnPrompts.SYSTEM_PROMPT + "\n\n" + prompt,
+                mode = AiRequestMode.LEARN,
+                onStage = onStage,
+                onThinking = { delta ->
+                    // 思考阶段不产出 JSON，但要让用户看见「还在跑」
+                    onStage("模型正在思考 · ${delta.length} 字")
+                },
+            )
+        }
         if (res.truncated) throw LearnException("AI 返回不完整，请重试")
         parseJsonObject(res.reply)
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        throw LearnException("模型响应超时（超过 6 分钟），请重试或换一个更快的模型", e)
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: LearnException) {
         throw e
     } catch (e: Exception) {
         throw LearnException(e.message ?: "AI 请求失败", e)
+    }
+
+    /** 单次 AI 调用硬超时。 */
+    private const val ASK_TIMEOUT_MS = 6 * 60 * 1000L
+
+    /**
+     * 等待 AI 期间的心跳进度：从 [from] 缓慢线性爬到 [to]，请求返回后立即停止。
+     * 只用于「不要让用户以为卡死」，真实进度仍以请求返回时的区间终点为准。
+     */
+    private suspend fun <T> withProgressHeartbeat(
+        from: Float, to: Float, onProgress: (Float) -> Unit, block: suspend () -> T
+    ): T = kotlinx.coroutines.coroutineScope {
+        val ticker = launch {
+            val startAt = System.currentTimeMillis()
+            val span = 90_000L  // 90 秒爬满区间，够慢但能看出在动
+            while (true) {
+                kotlinx.coroutines.delay(1000)
+                val ratio = ((System.currentTimeMillis() - startAt).toFloat() / span).coerceIn(0f, 1f)
+                onProgress(from + (to - from) * ratio)
+            }
+        }
+        try {
+            block()
+        } finally {
+            ticker.cancel()
+        }
     }
 
     /** 模型回复 → JSONObject：剥 ```json 围栏、截取首尾大括号。 */
@@ -79,12 +125,21 @@ object LearnGenerator {
         val chunks = chunkTranscript(transcript)
         val sectionJsons = mutableListOf<JSONObject>()
         onProgress(0.04f)
+        // v3.6.3: 每段占 [from, to] 的进度区间。等待模型期间用心跳把进度缓慢推到
+        // 区间内的 90%，请求真正返回后再跳到区间末尾——这样即使某个分段要跑几分钟，
+        // 界面上的百分比也在动，不会「一直卡在 4%」。
         chunks.forEachIndexed { index, chunk ->
+            val from = 0.06f + 0.68f * index / chunks.size
+            val to = 0.06f + 0.68f * (index + 1) / chunks.size
             onStage("分段整理 ${index + 1}/${chunks.size}…")
-            val obj = askJson(client, bvid, cid, title, LearnPrompts.chunk(subject, chunk, index + 1, chunks.size))
+            onProgress(from)
+            val obj = withProgressHeartbeat(from, (from + (to - from) * 0.9f), onProgress) {
+                askJson(client, bvid, cid, title,
+                    LearnPrompts.chunk(subject, chunk, index + 1, chunks.size), onStage)
+            }
             val arr = obj.optJSONArray("sections") ?: JSONArray()
             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { sectionJsons += it }
-            onProgress(0.06f + 0.68f * (index + 1) / chunks.size)
+            onProgress(to)
         }
         if (sectionJsons.isEmpty()) throw LearnException("分段结果为空，请重试")
 
@@ -99,7 +154,7 @@ object LearnGenerator {
             }
         }
         val reduced = askJson(client, bvid, cid, title,
-            LearnPrompts.reduce(subject, digest.toString(), title))
+            LearnPrompts.reduce(subject, digest.toString(), title), onStage)
 
         val now = System.currentTimeMillis()
         val note = LearnNote(
@@ -263,7 +318,7 @@ object LearnGenerator {
         val res = client.send(
             bvid = note.bvid, cid = note.cid, title = note.title,
             prompt = prompt.replace("@@SYSTEM@@", "【系统身份】").replace("@@USER@@", "\n\n【任务】"),
-            mode = AiRequestMode.ASK, onDelta = { delta -> sb.append(delta); onDelta(delta) }
+            mode = AiRequestMode.LEARN, onDelta = { delta -> sb.append(delta); onDelta(delta) }
         )
         return res.reply.ifBlank { sb.toString() }
     }

@@ -35,7 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,7 +51,12 @@ data class DanmakuConfig(
     val showArea: Float = 0.5f,
     val fontScale: Float = 1.0f,
     val fontWeight: Int = 5,          // 0..8，对应字重 100..900
-    val strokeWidth: Float = 1.5f,
+    /** 描边宽度，单位为「字号的百分比」（0 = 关闭描边）。默认 6% ≈ 0.9px@15sp/3x。 */
+    val strokeWidth: Float = 6.0f,
+    /** 描边颜色：0 黑 / 1 白 / 2 深灰。 */
+    val strokeColor: Int = 0,
+    /** 描边不透明度。 */
+    val strokeAlpha: Float = 0.92f,
     val scrollDuration: Float = 7.0f,
     val staticDuration: Float = 4.0f,
     val lineHeight: Float = 1.6f,
@@ -57,7 +64,10 @@ data class DanmakuConfig(
     val massiveMode: Boolean = false,
     val static2Scroll: Boolean = false,
     val fixedVelocity: Boolean = false,
-)
+) {
+    /** 是否真的画描边。 */
+    val strokeOn: Boolean get() = strokeWidth > 0.05f && strokeAlpha > 0.01f
+}
 
 object DanmakuConfigStore {
     private const val PREF = "bililite_dm_settings"
@@ -65,6 +75,8 @@ object DanmakuConfigStore {
     private const val K_MASSIVE = "massive_mode"
     private const val K_STATIC2SCROLL = "static2scroll"
     private const val K_FIXED_V = "fixed_velocity"
+    private const val K_STROKE_COLOR = "stroke_color"
+    private const val K_STROKE_ALPHA = "stroke_alpha"
 
     fun load(ctx: Context): DanmakuConfig {
         val p = ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
@@ -74,7 +86,10 @@ object DanmakuConfigStore {
             showArea = p.getFloat("show_area", 0.5f).coerceIn(0.1f, 1f),
             fontScale = p.getFloat("font_scale", 1.0f).coerceIn(0.5f, 2.5f),
             fontWeight = p.getInt("font_weight", 5).coerceIn(0, 8),
-            strokeWidth = p.getFloat("stroke_width", 1.5f).coerceIn(0f, 5f),
+            // 旧版存的是 dp 值（0..5），这里统一迁移成「字号百分比」：1.5dp ≈ 6%。
+            strokeWidth = p.getFloat("stroke_width", 6.0f).coerceIn(0f, 16f),
+            strokeColor = p.getInt(K_STROKE_COLOR, 0).coerceIn(0, 2),
+            strokeAlpha = p.getFloat(K_STROKE_ALPHA, 0.92f).coerceIn(0f, 1f),
             scrollDuration = p.getFloat("scroll_duration", 7.0f).coerceIn(1f, 50f),
             staticDuration = p.getFloat("static_duration", 4.0f).coerceIn(1f, 50f),
             lineHeight = p.getFloat("line_height", 1.6f).coerceIn(1f, 3f),
@@ -92,6 +107,8 @@ object DanmakuConfigStore {
             .putFloat("font_scale", c.fontScale)
             .putInt("font_weight", c.fontWeight)
             .putFloat("stroke_width", c.strokeWidth)
+            .putInt(K_STROKE_COLOR, c.strokeColor)
+            .putFloat(K_STROKE_ALPHA, c.strokeAlpha)
             .putFloat("scroll_duration", c.scrollDuration)
             .putFloat("static_duration", c.staticDuration)
             .putFloat("line_height", c.lineHeight)
@@ -176,9 +193,30 @@ fun DanmakuSettingsDialog(
                 DmSliderRow("字体粗细 ${cfg.fontWeight + 1}", cfg.fontWeight.toFloat(), 0f, 8f, 5f, "6") {
                     apply(cfg.copy(fontWeight = it.toInt()))
                 }
-                DmSliderRow("描边粗细 ${f1(cfg.strokeWidth)}", cfg.strokeWidth, 0f, 5f, 1.5f, "1.5") {
+                DmSliderRow(
+                    if (cfg.strokeOn) "描边粗细 ${f1(cfg.strokeWidth)}% 字号" else "描边 · 已关闭",
+                    cfg.strokeWidth, 0f, 16f, 6.0f, "6.0%"
+                ) {
                     apply(cfg.copy(strokeWidth = it))
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "黑描边", 1 to "白描边", 2 to "深灰").forEach { (v, label) ->
+                        val on = cfg.strokeColor == v
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (on) C.brand else C.soft)
+                                .teakClickable { apply(cfg.copy(strokeColor = v)) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(label, color = if (on) Color.White else C.t2, fontSize = 11.sp)
+                        }
+                    }
+                }
+                DmSliderRow("描边不透明度 ${f1(cfg.strokeAlpha * 100)}%", cfg.strokeAlpha, 0f, 1f, 0.92f, "92.0%") {
+                    apply(cfg.copy(strokeAlpha = it))
+                }
+                DanmakuPreview(cfg)
                 DmSliderRow("字体大小 ${f1(cfg.fontScale * 100)}%", cfg.fontScale, 0.5f, 2.5f, 1.0f, "100.0%") {
                     apply(cfg.copy(fontScale = it.coerceIn(0.5f, 2.5f)))
                 }
@@ -192,7 +230,8 @@ fun DanmakuSettingsDialog(
                     apply(cfg.copy(lineHeight = it))
                 }
                 Text(
-                    "设置实时生效并自动保存；与 PiliGlass 的弹幕设置项和默认值一一对应。",
+                    "设置实时生效并自动保存。描边按字号百分比计算，字越大描边越粗；" +
+                        "嫌糊就把「描边粗细」调小或直接拉到 0 关闭。",
                     color = C.t3, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp)
                 )
             }
@@ -234,5 +273,57 @@ private fun DmSliderRow(
             modifier = Modifier.fillMaxWidth().height(26.dp)
         )
         Spacer(Modifier.height(2.dp))
+    }
+}
+
+/**
+ * 设置面板里的实时预览：一条白字、一条彩色字，样式与播放器完全一致
+ * （同一个 [DanmakuTextRenderer]，避免「面板里好看、播放时又糊」）。
+ */
+@Composable
+private fun DanmakuPreview(cfg: DanmakuConfig) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 16)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val fontSp = 15f * cfg.fontScale
+    val samples = remember {
+        listOf(
+            Triple("前方高能预警，这条是白字", 0xFFFFFF, false),
+            Triple("彩色弹幕 · 描边是否清晰", 0xFFB030, false),
+        )
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF20222A))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("预览", color = Color(0x99FFFFFF), fontSize = 10.sp)
+        samples.forEach { (text, color, isUp) ->
+            val pair = DanmakuTextRenderer.measure(
+                measurer = measurer,
+                text = text,
+                color = color,
+                isUp = isUp,
+                fontSizeSp = fontSp,
+                fontWeight = cfg.fontWeight,
+                config = cfg,
+                density = density,
+            )
+            androidx.compose.foundation.Canvas(
+                Modifier
+                    .fillMaxWidth()
+                    .height(with(density) { (pair.first.size.height + 6).toDp() })
+            ) {
+                val a = cfg.opacity.coerceIn(0f, 1f)
+                val y = (size.height - pair.first.size.height) / 2f
+                if (pair.second != null) {
+                    drawText(pair.second!!, topLeft = Offset(0f, y), alpha = a)
+                }
+                drawText(pair.first, topLeft = Offset(0f, y), alpha = a)
+            }
+        }
     }
 }

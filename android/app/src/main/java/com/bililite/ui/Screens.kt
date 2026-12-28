@@ -2752,6 +2752,18 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
     var showCredits by rememberSaveable { mutableStateOf(false) }
     // v2.4.1: 账号绑定页（手动填 UID，强制在后端建号）
     var showAccountBind by rememberSaveable { mutableStateOf(false) }
+    // v3.6.3: 内测（beta）通道开关
+    var showBeta by rememberSaveable { mutableStateOf(false) }
+    var betaOn by remember { mutableStateOf(com.bililite.core.BackendApi.isBetaUser(ctx)) }
+    var betaBusy by remember { mutableStateOf(false) }
+    var betaMsg by remember { mutableStateOf("") }
+    val betaScope = rememberCoroutineScope()
+    // 进页面时与云端对齐一次内测身份（后端为准）
+    LaunchedEffect(guestMode) {
+        if (!guestMode) {
+            try { betaOn = com.bililite.core.BackendApi.betaGet(ctx) } catch (_: Exception) {}
+        }
+    }
     var credits by remember { mutableStateOf<Double?>(null) }
     var streak by remember { mutableIntStateOf(0) }
     var checkedToday by remember { mutableStateOf(false) }
@@ -2893,6 +2905,56 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
 
     if (showPinSetup) {
         PinSetupDialog(onDismiss = { showPinSetup = false }, onDone = { showPinSetup = false })
+    }
+    // v3.6.3: 内测通道开关
+    if (showBeta) {
+        TeakDialog(
+            onDismissRequest = { if (!betaBusy) showBeta = false },
+            title = { Text(if (betaOn) "退出内测" else "成为内测用户") },
+            text = {
+                Column {
+                    Text(
+                        if (betaOn)
+                            "退出后，你将只收到正式版更新，不再提前拿到 beta 包。"
+                        else
+                            "加入后可以更快拿到更新、提前体验新功能。beta 版可能存在意料之外的 bug，" +
+                            "适合愿意帮忙试错的人。随时可以退出。",
+                        color = C.t2, fontSize = 13.sp, lineHeight = 19.sp
+                    )
+                    if (guestMode) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("当前是游客模式，请先登录 B 站账号后再加入内测。", color = C.brand, fontSize = 12.sp)
+                    }
+                    if (betaMsg.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(betaMsg, color = C.t2, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !betaBusy && !guestMode,
+                    onClick = {
+                        betaBusy = true
+                        betaMsg = ""
+                        betaScope.launch {
+                            try {
+                                val now = com.bililite.core.BackendApi.betaSet(ctx, !betaOn)
+                                betaOn = now
+                                betaMsg = if (now) "已加入内测，下次检查更新会带上 beta 通道。" else "已退出内测。"
+                            } catch (e: Exception) {
+                                betaMsg = "操作失败：${e.message ?: "网络错误"}"
+                            } finally {
+                                betaBusy = false
+                            }
+                        }
+                    }
+                ) { Text(if (betaBusy) "处理中…" else if (betaOn) "退出内测" else "加入内测") }
+            },
+            dismissButton = {
+                TextButton(enabled = !betaBusy, onClick = { showBeta = false }) { Text("关闭") }
+            }
+        )
     }
     if (showAiSettings) {
         AiSettingsScreen(
@@ -3206,6 +3268,10 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
             ProfileRow(Icons.Filled.Lock, Color(0xFF32ADE6), "PIN 码登录",
                 if (com.bililite.core.BackendApi.isPinSet(ctx)) "已设置 · 换设备/清数据免扫码恢复" else "未设置 · 设置后免扫码恢复") {
                 showPinSetup = true
+            },
+            ProfileRow(Icons.Filled.Science, Color(0xFFFF9F0A), "内测通道",
+                if (betaOn) "已加入 · 会收到 beta 版更新" else "未加入 · 只收到正式版更新") {
+                showBeta = true
             }))
 
         groupList("学习工具", listOf(
@@ -3636,6 +3702,8 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
     var modelConfig by remember { mutableStateOf<com.bililite.core.ModelChoice.Config?>(null) }
     var summaryPick by remember { mutableStateOf(false) }
     var askPick by remember { mutableStateOf(false) }
+    // v3.6.3: BiliLearn 笔记生成是独立场景（learn），可单独选模型
+    var learnPick by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     // v2.4: 自定义 AI 服务（总结/问答走用户自己的 OpenAI 兼容接口）+ 获取模型
     val aiStore = remember { runCatching { com.bililite.ainotes.AiNotesStore(ctx) }.getOrNull() }
@@ -3657,6 +3725,7 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
             modelConfig = cfg
             com.bililite.core.ModelChoice.reconcile(ctx, "summary", cfg)
             com.bililite.core.ModelChoice.reconcile(ctx, "ask", cfg)
+            com.bililite.core.ModelChoice.reconcile(ctx, "learn", cfg)
         } catch (_: Exception) {}
     }
     fun modelEntry(id: String?): Pair<String, String>? {
@@ -3840,13 +3909,21 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
             Column {
                 val rows = listOf(
                     Triple("视频总结", "summary", Icons.Filled.PlayCircle),
-                    Triple("AI 问答", "ask", Icons.Filled.QuestionAnswer)
+                    Triple("AI 问答", "ask", Icons.Filled.QuestionAnswer),
+                    // v3.6.3: BiliLearn 笔记生成独立场景，不跟总结/问答共用模型
+                    Triple("BiliLearn 笔记", "learn", Icons.Filled.MenuBook)
                 )
                 rows.forEachIndexed { idx, (label, feature, icon) ->
                     val sel = com.bililite.core.ModelChoice.selected(ctx, feature)
                     val entry = modelEntry(sel)
                     Row(Modifier.fillMaxWidth().heightIn(min = 58.dp)
-                        .teakClickable { if (feature == "summary") summaryPick = true else askPick = true }
+                        .teakClickable {
+                            when (feature) {
+                                "summary" -> summaryPick = true
+                                "ask" -> askPick = true
+                                else -> learnPick = true
+                            }
+                        }
                         .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         // v2.4.1: 选了具体模型就显示它的品牌徽标（ChatGPT / Claude / GLM / 通义…），
                         // 没选（跟随后端）则保留功能图标。
@@ -3973,6 +4050,7 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
         TextButton(onClick = {
             com.bililite.core.ModelChoice.save(ctx, "summary", null)
             com.bililite.core.ModelChoice.save(ctx, "ask", null)
+            com.bililite.core.ModelChoice.save(ctx, "learn", null)
             revision++
         }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text("恢复默认模型（跟随后端）", color = C.t2, fontSize = 12.sp)
@@ -3993,6 +4071,14 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
             currentId = com.bililite.core.ModelChoice.selected(ctx, "ask"),
             onPick = { id -> com.bililite.core.ModelChoice.save(ctx, "ask", id); revision++; askPick = false },
             onDismiss = { askPick = false }
+        )
+    }
+    if (learnPick) {
+        com.bililite.ainotes.ModelPickerDialog(
+            models = modelConfig?.models,
+            currentId = com.bililite.core.ModelChoice.selected(ctx, "learn"),
+            onPick = { id -> com.bililite.core.ModelChoice.save(ctx, "learn", id); revision++; learnPick = false },
+            onDismiss = { learnPick = false }
         )
     }
     // v2.4: 自定义服务「获取模型」后，复用现成的模型选择弹窗
@@ -4364,7 +4450,19 @@ fun ManageUPScreen(vm: BiliViewModel, onBack: () -> Unit = {}) {
                 modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 Text("UP分组(首页快速筛选)", color = C.t1, fontSize = 16.sp)
             }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = { mode = 4 },
+                modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("从 B 站关注里挑选导入", color = C.t1, fontSize = 16.sp)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("只导入你勾选的学习类 UP，避免首页变成娱乐版 B 站", color = C.t3, fontSize = 11.sp)
         }
+        return
+    }
+
+    if (mode == 4) {
+        PickFollowingsScreen(vm, onBack = { mode = 0 })
         return
     }
 
@@ -4379,6 +4477,177 @@ fun ManageUPScreen(vm: BiliViewModel, onBack: () -> Unit = {}) {
 
     // mode == 2: 删除UP主(带二次确认)
     DeleteUpScreen(vm, onBack = { mode = 0 })
+}
+
+/**
+ * v3.6.3：从 B 站关注列表里勾选导入。
+ * 先拉列表 → 搜索/勾选 → 只导入勾中的；已添加的默认不勾、不可重复导入。
+ */
+@Composable
+private fun PickFollowingsScreen(vm: BiliViewModel, onBack: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var loading by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var kw by rememberSaveable { mutableStateOf("") }
+    var all by remember { mutableStateOf<List<Up>>(emptyList()) }
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    val scope = rememberCoroutineScope()
+
+    val subscribed = remember(vm.ups) { vm.ups.map { it.id }.toSet() }
+    val filtered = remember(all, kw) {
+        val k = kw.trim().lowercase()
+        if (k.isEmpty()) all else all.filter { it.name.lowercase().contains(k) }
+    }
+    val importable = remember(filtered, subscribed) { filtered.filter { it.id !in subscribed } }
+
+    fun load() {
+        if (loading) return
+        loading = true
+        msg = "正在拉取关注列表…"
+        scope.launch {
+            try {
+                val mid = com.bililite.core.LoginSession.dedeUserId(ctx)
+                if (mid.isBlank()) {
+                    msg = "请先登录 B 站账号"
+                    return@launch
+                }
+                val list = withContext(Dispatchers.IO) {
+                    val out = ArrayList<Up>()
+                    var pn = 1
+                    while (pn <= 6) {
+                        val j = vm.api.followings(mid, pn)
+                        if (j.optInt("code", -1) != 0) {
+                            if (pn == 1) throw Exception(j.optString("message", "获取关注列表失败"))
+                            break
+                        }
+                        val arr = j.optJSONObject("data")?.optJSONArray("list") ?: break
+                        if (arr.length() == 0) break
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val id = o.optString("mid", "")
+                            if (id.isBlank()) continue
+                            out.add(
+                                Up(
+                                    id = id,
+                                    name = o.optString("uname", "?"),
+                                    face = normalizeCover(o.optString("face", ""))
+                                )
+                            )
+                        }
+                        if (arr.length() < 50) break
+                        pn++
+                    }
+                    out.distinctBy { it.id }
+                }
+                all = list
+                msg = if (list.isEmpty()) "没有取到关注列表" else "共 ${list.size} 位关注，勾选后导入"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                msg = "拉取失败：${e.message ?: "网络错误"}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { load() }
+
+    Column(Modifier.fillMaxSize().teakEnter().padding(16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TeakBackChip(onClick = onBack)
+            TeakHeadTitle("挑选导入")
+        }
+        Spacer(Modifier.height(10.dp))
+        TeakTextField(
+            value = kw, onValueChange = { kw = it },
+            placeholder = { Text("搜索关注的人", color = C.t2, fontSize = 13.sp) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { picked = importable.map { it.id }.toSet() }) {
+                Text("全选当前", color = C.brand, fontSize = 12.sp)
+            }
+            TextButton(onClick = { picked = emptySet() }) {
+                Text("清空", color = C.t2, fontSize = 12.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            Text("已选 ${picked.size} / 可导入 ${importable.size}", color = C.t3, fontSize = 12.sp)
+        }
+        if (msg.isNotEmpty()) Text(msg, color = C.t2, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        LazyColumn(Modifier.weight(1f)) {
+            items(filtered, key = { it.id }) { up ->
+                val already = up.id in subscribed
+                val on = up.id in picked
+                TeakCard(
+                    color = C.card, contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    onClick = {
+                        if (already) return@TeakCard
+                        picked = if (on) picked - up.id else picked + up.id
+                    }
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            if (already) Icons.Filled.CheckCircle else if (on) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                            contentDescription = null,
+                            tint = if (already) C.t3 else if (on) C.brand else C.t3,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        UpAvatar(up.face, up.name, size = 38.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                up.name,
+                                color = if (already) C.t3 else C.t1,
+                                fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1
+                            )
+                            Text(
+                                if (already) "已添加" else "点一下勾选",
+                                color = C.t3, fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = {
+                if (importing || picked.isEmpty()) return@Button
+                importing = true
+                scope.launch {
+                    try {
+                        val targets = all.filter { it.id in picked && it.id !in subscribed }
+                        targets.forEach { vm.addUpAndSync(it) }
+                        msg = "已导入 ${targets.size} 位 UP 主"
+                        picked = emptySet()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        msg = "导入失败：${e.message ?: "数据库错误"}"
+                    } finally {
+                        importing = false
+                    }
+                }
+            },
+            enabled = !importing && picked.isNotEmpty(),
+            colors = ButtonDefaults.buttonColors(containerColor = C.block),
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) {
+            Text(
+                if (importing) "导入中…" else "导入 ${picked.size} 位",
+                color = C.onBlock, fontSize = 15.sp
+            )
+        }
+    }
 }
 
 /** v0.3: UP 分组管理(为 UP 设置分组名,首页按组快速筛选视频) */

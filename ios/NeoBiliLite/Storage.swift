@@ -42,6 +42,22 @@ final class SessionStore {
         get { d.bool(forKey: "pin_set") }
         set { d.set(newValue, forKey: "pin_set") }
     }
+    /// v3.6.3: 内测身份本地缓存（后端 user:<uid>.beta 为准）。
+    var betaUser: Bool {
+        get { d.bool(forKey: "beta_user") }
+        set { d.set(newValue, forKey: "beta_user") }
+    }
+
+    /// v3.6.3: 各 AI 场景自选的模型（summary / ask / learn）。
+    /// 返回 nil = 跟随后端默认；模型下架时由调用方回落。
+    func modelChoice(_ feature: String) -> String? {
+        let v = d.string(forKey: "model_choice_" + feature) ?? ""
+        return v.isEmpty ? nil : v
+    }
+
+    func setModelChoice(_ feature: String, _ modelId: String?) {
+        d.set(modelId ?? "", forKey: "model_choice_" + feature)
+    }
     var uname: String {
         get { d.string(forKey: "uname") ?? "" }
         set { d.set(newValue, forKey: "uname") }
@@ -121,6 +137,8 @@ struct WatchRecord: Codable {
     var duration: Double
     var updated: Double
     var title: String = ""
+    /// v3.6.3: 封面地址，给 BiliLearn「继续学习」的横向卡片用；老记录没有这个字段也能解码。
+    var pic: String = ""
 }
 
 enum WatchStore {
@@ -139,13 +157,14 @@ enum WatchStore {
         }
     }
 
-    static func record(bvid: String, cid: Int64, secs: Double, duration: Double, title: String = "") {
+    static func record(bvid: String, cid: Int64, secs: Double, duration: Double, title: String = "", pic: String = "") {
         var map = load()
-        let oldTitle = map[bvid]?.title ?? ""
+        let old = map[bvid]
         map[bvid] = WatchRecord(
             cid: cid, secs: secs, duration: duration,
             updated: Date().timeIntervalSince1970,
-            title: title.isEmpty ? oldTitle : title
+            title: title.isEmpty ? (old?.title ?? "") : title,
+            pic: pic.isEmpty ? (old?.pic ?? "") : pic
         )
         save(map)
     }

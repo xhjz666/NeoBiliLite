@@ -351,6 +351,13 @@ class BiliApi(private val ctx: Context) {
     suspend fun relationStat(mid: Long): JSONObject =
         get("https://api.bilibili.com/x/relation/stat?mid=$mid", space = true)
 
+    /**
+     * v3.6.3：我在 B 站关注的人（每页 50）。
+     * 用于「从关注里挑选导入」——不再一股脑全导进来，避免首页变成娱乐版 B 站。
+     */
+    suspend fun followings(vmid: String, pn: Int = 1): JSONObject =
+        get("https://api.bilibili.com/x/relation/followings?vmid=$vmid&pn=$pn&ps=50&order=desc", space = true)
+
     suspend fun userVideos(mid: Long, page: Int = 1): JSONObject = wbiGet(
         "https://api.bilibili.com/x/space/wbi/arc/search",
         mapOf("mid" to mid.toString(), "ps" to "30", "pn" to page.toString(), "order" to "pubdate"),
@@ -1217,6 +1224,15 @@ class BiliApi(private val ctx: Context) {
         }.getOrNull()
         return if (fallback != null && fallback.optInt("code", -1) == 0) fallback else primary
     }
+
+    /**
+     * v3.6.3：楼中楼回复分页。旧版只在评论里带前 3 条预览，点「共 N 条回复」没有任何反应
+     * （用户反馈「回复点不开」）。这里补上 B 站官方的楼中楼接口：
+     *   /x/v2/reply/reply?type=1&oid=<aid>&root=<根评论 rpid>&pn=<页>&ps=20
+     * 返回结构与主评论一致（data.replies），data.page.count 是总回复数。
+     */
+    suspend fun replyThread(aid: Long, root: Long, pn: Int = 1, ps: Int = 20): JSONObject =
+        get("https://api.bilibili.com/x/v2/reply/reply?type=1&oid=$aid&root=$root&pn=$pn&ps=$ps")
 
     /** 首页个性化推荐（游客也有，登录后更准）。返回 data.item[]。 */
     suspend fun recommendFeed(ps: Int = 12, freshIdx: Int = 1): JSONArray {
