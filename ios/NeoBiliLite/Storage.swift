@@ -139,6 +139,31 @@ struct WatchRecord: Codable {
     var title: String = ""
     /// v3.6.3: 封面地址，给 BiliLearn「继续学习」的横向卡片用；老记录没有这个字段也能解码。
     var pic: String = ""
+
+    private enum CodingKeys: String, CodingKey {
+        case cid, secs, duration, updated, title, pic
+    }
+
+    init(cid: Int64, secs: Double, duration: Double, updated: Double, title: String = "", pic: String = "") {
+        self.cid = cid
+        self.secs = secs
+        self.duration = duration
+        self.updated = updated
+        self.title = title
+        self.pic = pic
+    }
+
+    /// 手写解码：老版本存下来的记录没有 `pic`（甚至没有 `title`）字段，
+    /// 缺字段时不能整条解码失败，否则用户的历史记录会一次性全丢。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        cid = try c.decode(Int64.self, forKey: .cid)
+        secs = try c.decode(Double.self, forKey: .secs)
+        duration = try c.decode(Double.self, forKey: .duration)
+        updated = try c.decode(Double.self, forKey: .updated)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        pic = try c.decodeIfPresent(String.self, forKey: .pic) ?? ""
+    }
 }
 
 enum WatchStore {
