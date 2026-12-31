@@ -895,7 +895,13 @@ var worker_default = {
         for (const pin of [pin1, pin2, pin3]) pinH.push(await hmacHex("pinv", pin + "#" + salt));
         const key = await kdf([pin1, pin2, pin3], salt);
         const cookieEnc = await encrypt(key, cookie);
-        await kvPut("u:" + auth.uid, { uid: auth.uid, pinSalt: salt, pinH, cookieEnc, pinFails: 0, pinLockedUntil: 0, ts: nowSec() });
+        // v3.7.0: 免 UID 登录索引。三个密码齐全才能算出这个键，且算出后仍要过 pinH 校验，
+        // 所以它不降低安全性（本来知道三个密码就能登录），只是省掉用户记 UID。
+        const idxKey = "pinidx:" + (await hmacHex("pinidx", [pin1, pin2, pin3].join("\u0000")));
+        const oldRec = await kvGet("u:" + auth.uid);
+        if (oldRec && oldRec.pinIdxKey && oldRec.pinIdxKey !== idxKey) await KV.delete(oldRec.pinIdxKey);
+        await kvPut("u:" + auth.uid, { uid: auth.uid, pinSalt: salt, pinH, cookieEnc, pinIdxKey: idxKey, pinFails: 0, pinLockedUntil: 0, ts: nowSec() });
+        await KV.put(idxKey, auth.uid);
         return ok({ ok: true, message: "PIN \u4E0E\u52A0\u5BC6\u51ED\u8BC1\u5DF2\u4FDD\u5B58\u5230\u4E91\u7AEF" });
       }
       if (p === "/api/pin/login" && m === "POST") {
@@ -906,7 +912,12 @@ var worker_default = {
           const salt = await secret("salt", "bililite-salt");
           uid = (await hmacHex(salt, String(b.mid))).slice(0, 24);
         }
-        if (!uid) return err("\u7F3A\u5C11 uid");
+        // v3.7.0: 不传 uid / mid 时，用三个密码的索引直接定位账号（免 UID 登录）。
+        if (!uid && [pin1, pin2, pin3].every((x) => typeof x === "string" && x.length >= 4)) {
+          const idxKey = "pinidx:" + (await hmacHex("pinidx", [pin1, pin2, pin3].join("\u0000")));
+          uid = (await KV.get(idxKey)) || "";
+        }
+        if (!uid) return err("\u672A\u627E\u5230\u5339\u914D\u7684\u8D26\u53F7\uFF0C\u8BF7\u68C0\u67E5\u4E09\u4E2A\u5BC6\u7801\u662F\u5426\u6B63\u786E", 404);
         const u = await kvGet("u:" + uid);
         if (!u || !u.pinH) return err("\u8BE5\u8D26\u53F7\u672A\u8BBE\u7F6E PIN \u767B\u5F55", 404);
         if (u.pinLockedUntil > nowSec()) return err("\u5C1D\u8BD5\u8FC7\u591A\uFF0C\u8BF7 15 \u5206\u949F\u540E\u518D\u8BD5", 429);

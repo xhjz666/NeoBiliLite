@@ -50,13 +50,14 @@ data class DanmakuConfig(
     val opacity: Float = 1.0f,
     val showArea: Float = 0.5f,
     val fontScale: Float = 1.0f,
-    val fontWeight: Int = 5,          // 0..8，对应字重 100..900
-    /** 描边宽度，单位为「字号的百分比」（0 = 关闭描边）。默认 6% ≈ 0.9px@15sp/3x。 */
-    val strokeWidth: Float = 6.0f,
+    // v3.7.0: 默认字重从 600 降到 400（B 站网页端就是 normal）。粗体加描边会糊成一坨。
+    val fontWeight: Int = 3,          // 0..8，对应字重 100..900
+    /** 描边宽度，单位为「字号的百分比」（0 = 关闭描边）。默认 3% ≈ B 站网页端那圈细黑边。 */
+    val strokeWidth: Float = 3.0f,
     /** 描边颜色：0 黑 / 1 白 / 2 深灰。 */
     val strokeColor: Int = 0,
     /** 描边不透明度。 */
-    val strokeAlpha: Float = 0.92f,
+    val strokeAlpha: Float = 0.9f,
     val scrollDuration: Float = 7.0f,
     val staticDuration: Float = 4.0f,
     val lineHeight: Float = 1.6f,
@@ -85,11 +86,11 @@ object DanmakuConfigStore {
             opacity = p.getFloat("opacity", 1.0f).coerceIn(0f, 1f),
             showArea = p.getFloat("show_area", 0.5f).coerceIn(0.1f, 1f),
             fontScale = p.getFloat("font_scale", 1.0f).coerceIn(0.5f, 2.5f),
-            fontWeight = p.getInt("font_weight", 5).coerceIn(0, 8),
+            fontWeight = p.getInt("font_weight", 3).coerceIn(0, 8),
             // 旧版存的是 dp 值（0..5），这里统一迁移成「字号百分比」：1.5dp ≈ 6%。
-            strokeWidth = p.getFloat("stroke_width", 6.0f).coerceIn(0f, 16f),
+            strokeWidth = p.getFloat("stroke_width", 3.0f).coerceIn(0f, 16f),
             strokeColor = p.getInt(K_STROKE_COLOR, 0).coerceIn(0, 2),
-            strokeAlpha = p.getFloat(K_STROKE_ALPHA, 0.92f).coerceIn(0f, 1f),
+            strokeAlpha = p.getFloat(K_STROKE_ALPHA, 0.9f).coerceIn(0f, 1f),
             scrollDuration = p.getFloat("scroll_duration", 7.0f).coerceIn(1f, 50f),
             staticDuration = p.getFloat("static_duration", 4.0f).coerceIn(1f, 50f),
             lineHeight = p.getFloat("line_height", 1.6f).coerceIn(1f, 3f),
@@ -190,12 +191,12 @@ fun DanmakuSettingsDialog(
                 DmSliderRow("不透明度 ${f1(cfg.opacity * 100)}%", cfg.opacity, 0f, 1f, 1.0f, "100.0%") {
                     apply(cfg.copy(opacity = it))
                 }
-                DmSliderRow("字体粗细 ${cfg.fontWeight + 1}", cfg.fontWeight.toFloat(), 0f, 8f, 5f, "6") {
+                DmSliderRow("字体粗细 ${cfg.fontWeight + 1}", cfg.fontWeight.toFloat(), 0f, 8f, 3f, "4") {
                     apply(cfg.copy(fontWeight = it.toInt()))
                 }
                 DmSliderRow(
                     if (cfg.strokeOn) "描边粗细 ${f1(cfg.strokeWidth)}% 字号" else "描边 · 已关闭",
-                    cfg.strokeWidth, 0f, 16f, 6.0f, "6.0%"
+                    cfg.strokeWidth, 0f, 16f, 3.0f, "3.0%"
                 ) {
                     apply(cfg.copy(strokeWidth = it))
                 }
@@ -213,7 +214,7 @@ fun DanmakuSettingsDialog(
                         }
                     }
                 }
-                DmSliderRow("描边不透明度 ${f1(cfg.strokeAlpha * 100)}%", cfg.strokeAlpha, 0f, 1f, 0.92f, "92.0%") {
+                DmSliderRow("描边不透明度 ${f1(cfg.strokeAlpha * 100)}%", cfg.strokeAlpha, 0f, 1f, 0.9f, "90.0%") {
                     apply(cfg.copy(strokeAlpha = it))
                 }
                 DanmakuPreview(cfg)

@@ -303,14 +303,11 @@ struct DanmakuOverlay: View {
     @State private var flying: [FlyingDanmaku] = []
     @State private var index = 0
     @State private var lastTime: Double = 0
-
-    /// 单行高度 = 字号 × 行高。
-    private var laneHeight: CGFloat {
-        15 * CGFloat(config.fontScale) * CGFloat(config.lineHeight)
-    }
-
     var body: some View {
         GeometryReader { geo in
+            // v3.7.0: 单行高度跟画布高度走（与 DanmakuText 内同一条公式）
+            let laneHeight = (geo.size.height > 0 ? geo.size.height * 0.023 : 15)
+                * CGFloat(config.fontScale) * CGFloat(config.lineHeight)
             TimelineView(.animation) { ctx in
                 ZStack(alignment: .topLeading) {
                     ForEach(flying) { f in
@@ -319,7 +316,7 @@ struct DanmakuOverlay: View {
                             let total = max(1.0, config.scrollDuration)
                             let progress = min(1.0, max(0.0, elapsed / total))
                             let x = geo.size.width - CGFloat(progress) * (geo.size.width + 340)
-                            DanmakuText(text: f.text, color: f.color, config: config)
+                            DanmakuText(text: f.text, color: f.color, config: config, canvasHeight: geo.size.height)
                                 .offset(x: x, y: CGFloat(f.lane) * laneHeight + 46)
                                 .opacity(progress >= 1.0 ? 0 : 1)
                         } else {
@@ -330,7 +327,7 @@ struct DanmakuOverlay: View {
                                 if elapsed > total - fade { return max(0, (total - elapsed) / fade) }
                                 return 1
                             }()
-                            DanmakuText(text: f.text, color: f.color, config: config)
+                            DanmakuText(text: f.text, color: f.color, config: config, canvasHeight: geo.size.height)
                                 .frame(width: geo.size.width, alignment: .center)
                                 .offset(y: f.kind == 1
                                         ? CGFloat(f.lane) * laneHeight + 46
@@ -392,7 +389,10 @@ struct DanmakuOverlay: View {
     /// 依据显示区域估算可用行数（用固定参考高度，避免在 body 里读 GeometryProxy）。
     private func geoLanes() -> CGFloat {
         let refHeight: CGFloat = 420
-        return max(1, refHeight * CGFloat(config.showArea) / laneHeight)
+        // v3.7.0: 与 body 里同一条字号基准（高度 × 2.3%）
+        let base = refHeight * 0.023
+        let lh = max(1, base * CGFloat(config.fontScale) * CGFloat(config.lineHeight))
+        return max(1, refHeight * CGFloat(config.showArea) / lh)
     }
 
     private func shouldShow(_ d: DanmakuItem) -> Bool {

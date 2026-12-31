@@ -88,12 +88,6 @@ struct AIAssistantView: View {
                     Button("关闭") { dismiss() }
                         .foregroundStyle(C.brand)
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    HStack(spacing: 12) {
-                        creditsBadge
-                        modelMenu
-                    }
-                }
             }
         }
         .task {
@@ -131,6 +125,23 @@ struct AIAssistantView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(C.soft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var modelSection: some View {
+        Button("跟随默认") { selectedModel = nil }
+        ForEach(models) { m in
+            Button(m.name) { selectedModel = m.id }
+        }
+    }
+
+    @ViewBuilder
+    private var quotaSection: some View {
+        if let c = app.credits {
+            Text("剩余 \(String(format: "%.1f", c.credits)) 积分")
+            Text("5 小时 \(String(format: "%.2f", c.fiveHourUsed)) / \(String(format: "%.0f", c.fiveHour))")
+            Text("本周 \(String(format: "%.2f", c.weekUsed)) / \(String(format: "%.0f", c.week))")
+        }
     }
 
     private var creditsBadge: some View {
@@ -279,19 +290,52 @@ struct AIAssistantView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
                 .background(C.soft, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            Button {
-                let text = input
-                inputFocused = false
-                Task { await send(text) }
-            } label: {
-                Image(systemName: isSending ? "hourglass" : "arrow.up")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(C.onBrand)
-                    .frame(width: 38, height: 38)
-                    .background(isSending ? C.t3.opacity(0.45) : C.brand, in: Circle())
+            VStack(alignment: .trailing, spacing: 8) {
+                if models.isEmpty {
+                    Button {
+                        let text = input
+                        inputFocused = false
+                        Task { await send(text) }
+                    } label: {
+                        Image(systemName: isSending ? "hourglass" : "arrow.up")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(C.onBrand)
+                            .frame(width: 38, height: 38)
+                            .background(isSending ? C.t3.opacity(0.45) : C.brand, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSending)
+                } else {
+                    // v3.7.0: ZCode 样式——模型名在发送键左边，点开是「额度 + 模型列表」
+                    HStack(spacing: 6) {
+                        Menu { quotaSection; modelSection } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "cpu").font(.system(size: 11))
+                                Text(selectedModelName)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.down").font(.system(size: 9))
+                            }
+                            .foregroundStyle(C.t2)
+                            .padding(.horizontal, 8).padding(.vertical, 6)
+                            .background(C.soft, in: Capsule())
+                        }
+                        Button {
+                            let text = input
+                            inputFocused = false
+                            Task { await send(text) }
+                        } label: {
+                            Image(systemName: isSending ? "hourglass" : "arrow.up")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(C.onBrand)
+                                .frame(width: 38, height: 38)
+                                .background(isSending ? C.t3.opacity(0.45) : C.brand, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSending)
+                    }
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(isSending)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

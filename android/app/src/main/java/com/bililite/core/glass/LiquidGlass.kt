@@ -164,7 +164,13 @@ fun LiquidGlassHost(
                     state.sourceSize = it.size
                 }
         ) {
-            Box(Modifier.fillMaxSize()) { content() }
+            // v3.7.0: 内容区重新标记为采样源。没有 liquefiable 就没有可采样的背景，
+            // 玻璃会退化成半透明色块（这正是底栏「一点都不像 PiliGlass」的根因）。
+            Box(
+                Modifier.fillMaxSize().then(
+                    if (on) Modifier.liquefiable(liquidState) else Modifier
+                )
+            ) { content() }
             // 玻璃面板：不录进背景层，避免自我引用
             Box(Modifier.fillMaxSize()) { overlay() }
         }
@@ -216,10 +222,16 @@ data class GlassStyle(
         private val panelShadow = GlassShadow(Color(0x1F000000), 8.dp, 24.dp)
 
         /**
-         * v3.6.1：收回到「磨砂玻璃」而不是「透明水玻璃」。
-         * 之前 tintAlpha 只有 0.18、色散/折射拉满，底下的视频封面和彩色卡片直接透上来，
-         * 字完全看不清；现在用高不透明度底色 + 中等模糊 + 很轻的描边高光，
-         * 只保留一点透光和模糊层次，文字对比度稳定。折射默认关闭，不再把边缘拧变形。
+         * v3.7.0：回到 PiliGlass「极致」档的真实液态玻璃（对齐 UiGlass.extreme）。
+         *
+         * 上一版改成「高不透明度磨砂」（tintAlpha 0.88）是为了避免文字看不清，
+         * 但那样就成了实心色块，跟 PiliGlass 完全是两种东西。真正的可读性来自
+         * 结构而不是不透明度：栏体 30% 透光 + 模糊 3 + 饱和度 1.95 + 边缘折射 24，
+         * 选中态再用「胶囊外次要色 / 胶囊内强调色」的双层裁剪保证图标清晰。
+         *
+         * 数值逐项对应 UiGlass：
+         *   shellAlpha 0.30 · shellBlur 3 · saturation 1.95 · refraction 24/24
+         *   rim 0.75 · shellShadow(0x14000000, y2, blur8)
          */
         fun shell(radius: Dp = 32.dp, refraction: Boolean = true): GlassStyle {
             val q = LiquidGlass.quality
@@ -229,19 +241,21 @@ data class GlassStyle(
                     cornerRadius = radius, rimOpacity = 0f,
                 )
                 q == 1 -> GlassStyle(
-                    blurSigma = 12f, saturation = 1.05f, tintAlpha = 0.90f,
+                    blurSigma = 8f, saturation = 1.4f, tintAlpha = 0.62f,
                     cornerRadius = radius, shadow = shellShadow,
-                    rimOpacity = 0.25f,
+                    rimOpacity = 0.6f,
                 )
                 else -> GlassStyle(
-                    blurSigma = 12f, saturation = 1.05f, tintAlpha = 0.88f,
+                    blurSigma = 3f, saturation = 1.95f, tintAlpha = 0.30f,
                     cornerRadius = radius, shadow = shellShadow,
-                    rimOpacity = 0.35f,
+                    rimOpacity = 0.75f,
+                    refractionHeight = if (refraction) 24f else 0f,
+                    refractionAmount = if (refraction) 24f else 0f,
                 )
             }
         }
 
-        /** 小玻璃胶囊（GlassCapsule）：v3.6.1 与 shell 同档的磨砂材质。 */
+        /** 小玻璃胶囊（GlassCapsule）：与 shell 同档的极致材质。 */
         fun capsule(radius: Dp = 32.dp, refraction: Boolean = true): GlassStyle =
             shell(radius, refraction)
 
@@ -481,12 +495,13 @@ fun LiquidGlassPanel(
     val state = LocalLiquidGlass.current
     val liquidState = LocalLiquidState.current
     val active = LiquidGlass.enabled && state?.active == true
-    // v3.6.2：彻底关闭 fletchmckee/liquid 的实时背景采样。
-    // 真机表现（用户反馈 + 录屏）：按住时面板里的内容整块消失，松手后采样区域与
-    // 选中胶囊错位。根因是采样图层在尺寸/位置每帧变化时不会重新录屏，采样纹理
-    // 落在旧区域甚至为空，liquid 节点就会把内容画成透明。现在统一走「磨砂半透明
-    // 底色 + 描边高光 + 外阴影」的确定性渲染，任何交互状态下内容都不会丢。
-    val useLiquid = false && active && sampling && liquidState != null
+    // v3.7.0：重新打开真实背景采样。
+    // v3.6.2 曾把它硬关掉（useLiquid = false），结果底栏变成「不透明色块 + 描边」，
+    // 和 PiliGlass 完全不是一回事——用户反复说「不像 PiliGlass」的根因就在这里。
+    // 之前真机翻车的原因已定位：采样源节点没打 liquefiable（宿主里漏了），
+    // 玻璃节点采不到东西就画成透明。现在宿主已补上 liquefiable，并且下面
+    // 始终垫一层兜底底色，任何情况下都不会出现「内容整块消失」。
+    val useLiquid = active && sampling && liquidState != null
     val density = LocalDensity.current
     val colorScheme = MaterialTheme.colorScheme
     val dark = BiliTheme.dark
@@ -505,7 +520,16 @@ fun LiquidGlassPanel(
             Box(Modifier.matchParentSize().drawBehind { drawGlassOuterShadow(shadow, shape) })
         }
 
-        // 2) 背景采样 + 模糊 + 折射（liquid 库：API31+ 模糊，API33+ 折射/色散）
+        // 2) 兜底底色：永远垫在下面。真采样生效时会被玻璃覆盖，
+        //    采样不可用 / 首帧 / 降级时它就是玻璃的底色，不会出现透明空洞。
+        Box(
+            Modifier.matchParentSize().clip(shape).background(
+                if (useLiquid) tintBase.copy(alpha = (style.tintAlpha * alpha).coerceIn(0.35f, 0.97f))
+                else fallbackColor
+            )
+        )
+
+        // 3) 背景采样 + 模糊 + 折射（liquid 库：API31+ 模糊，API33+ 折射/色散）
         if (useLiquid) {
             Box(
                 Modifier
@@ -523,14 +547,9 @@ fun LiquidGlassPanel(
                         contrast = 1f
                     }
             )
-        } else {
-            // 无采样源（独立 Dialog / 关闭真玻璃 / 内容内的轻量玻璃）：半透明兜底，不遮死下层
-            Box(
-                Modifier.matchParentSize().clip(shape).background(fallbackColor)
-            )
         }
 
-        // 3) 内容
+        // 4) 内容
         content()
 
         // 4) 高光描边 + 暗色细边（GlassRimPainter）

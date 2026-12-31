@@ -75,13 +75,17 @@ object AudioAsrSubtitles {
         ) {
             throw AiNotesException("游客模式无法使用 AI 字幕，请先登录 B 站账号。")
         }
-        // v2.3: 用户配置了自定义 ASR Key 就直连自己的服务；否则走内置后端（计积分）
+        // v3.7.0: 后端不再提供 ASR 服务，必须由用户自己填 API Key 与 Base URL。
+        // 之前的「没配 Key 就走内置后端（计积分）」逻辑已下线——云端 Key 已停用，
+        // 悄悄回落到后端只会拿到 4xx/空结果，用户看不出是配置问题。
         AiEndpointPolicy.loadAsr(ctx)
-        val customAsr = AiEndpointPolicy.ASR_KEY.isNotBlank()
-        val useBackend = !customAsr && com.bililite.core.BackendApi.isAuthed(ctx)
-        if (!useBackend && AiEndpointPolicy.ASR_KEY.isBlank()) {
-            throw AiNotesException("语音识别需要服务授权。可以使用视频自带字幕或导入字幕。")
+        if (AiEndpointPolicy.ASR_KEY.isBlank()) {
+            throw AiNotesException("请先在「我的 → AI 设置 → 语音识别」里填写 ASR 的 API Key 与 Base URL。")
         }
+        if (AiEndpointPolicy.ASR_ENDPOINT.isBlank()) {
+            throw AiNotesException("请先填写 ASR 的 Base URL。")
+        }
+        val useBackend = false
         if (localPath.isNullOrBlank() && audioUrl.isNullOrBlank()) {
             throw AiNotesException("该视频没有可用的音频流，无法生成字幕")
         }

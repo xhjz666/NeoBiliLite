@@ -2750,6 +2750,8 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
     // v2.3 feat: PIN 码设置入口（我的 → AI 服务）
     var showPinSetup by rememberSaveable { mutableStateOf(false) }
     var showCredits by rememberSaveable { mutableStateOf(false) }
+    // v3.7.0: 学习日历（签到后弹出，也可手动打开）
+    var showCalendar by rememberSaveable { mutableStateOf(false) }
     // v2.4.1: 账号绑定页（手动填 UID，强制在后端建号）
     var showAccountBind by rememberSaveable { mutableStateOf(false) }
     // v3.6.3: 内测（beta）通道开关
@@ -3113,6 +3115,7 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
                             com.bililite.core.QuotaStore.updateCredits(ctx, credits ?: 0.0, streak)
                             checkedToday = true
                             checkinToast = "签到成功，+${j.optInt("gained", 10)} 积分"
+                            showCalendar = true
                         } catch (e: com.bililite.core.BackendApi.HttpError) {
                             if (e.status == 409) { checkedToday = true; checkinToast = "今天已签到" }
                             else checkinToast = "签到失败（${e.status}），稍后重试"
@@ -3255,9 +3258,9 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
             "未绑定 · 点此填写 B 站 UID 开通云功能"
         }
         groupList("AI 服务", listOf(
-            ProfileRow(Icons.Filled.Paid, Color(0xFFFFB340), "AI 积分",
-                if (credits == null) "余额与签到、积分明细" else "余额 ${"%.2f".format(credits)} · 连签 $streak 天") {
-                showCredits = true
+            ProfileRow(Icons.Filled.Paid, Color(0xFFFFB340), "签到",
+                if (credits == null) "签到、学习日历与积分明细" else "余额 ${"%.2f".format(credits)} · 连签 $streak 天") {
+                showCalendar = true
             },
             ProfileRow(Icons.Filled.SmartToy, Color(0xFF7A5AF8), "AI 模型设置", "总结 / 问答默认模型与积分规则") {
                 showAiSettings = true
@@ -3366,6 +3369,20 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
                     }
                 },
                 containerColor = BILICARD
+            )
+        }
+
+        // v3.7.0: 学习日历（点火花）
+        if (showCalendar) {
+            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Shanghai") }
+            val days = checkinDaysOf(creditLedger).toMutableSet().also {
+                if (checkedToday) it += fmt.format(java.util.Date())
+            }
+            StudyCalendarDialog(
+                days = days,
+                streak = streak,
+                onDismiss = { showCalendar = false }
             )
         }
 
@@ -3521,7 +3538,7 @@ private fun ProfileCreditsCard(
                         Icon(Icons.Filled.Paid, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                     Spacer(Modifier.width(10.dp))
-                    Text("AI 积分", color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("签到", color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     Button(
                         onClick = onCheckin,
@@ -3632,7 +3649,6 @@ internal fun PinSetupDialog(onDismiss: () -> Unit, onDone: () -> Unit = {}) {
 @Composable
 internal fun PinLoginDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
     val ctx = LocalContextSafe()
-    var who by remember { mutableStateOf("") }
     var p1 by remember { mutableStateOf("") }
     var p2 by remember { mutableStateOf("") }
     var p3 by remember { mutableStateOf("") }
@@ -3644,12 +3660,10 @@ internal fun PinLoginDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
         title = { Text("PIN 码登录") },
         text = {
             Column {
-                Text("输入设置 PIN 时的 3 个密码，直接恢复登录和云端数据（免扫码/验证码）。",
+                // v3.7.0: 不用再填 UID——三个密码本身就能定位账号。
+                Text("输入设置 PIN 时的 3 个密码，直接恢复登录和云端数据（免扫码/验证码，也不用记 UID）。",
                     color = C.t2, fontSize = 12.sp, lineHeight = 17.sp)
                 Spacer(Modifier.height(10.dp))
-                TeakTextField(who, { who = it }, label = { Text("云端 UID 或 B 站 UID") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(6.dp))
                 TeakTextField(p1, { p1 = it }, label = { Text("密码 1") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
@@ -3666,18 +3680,19 @@ internal fun PinLoginDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
         },
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
-                if (who.isBlank() || p1.length < 4 || p2.length < 4 || p3.length < 4) {
-                    msg = "请填写 UID 和三个密码"; return@TextButton
+                if (p1.length < 4 || p2.length < 4 || p3.length < 4) {
+                    msg = "三个密码均需至少 4 位"; return@TextButton
                 }
                 busy = true; msg = ""
                 scope.launch {
                     try {
-                        com.bililite.core.BackendApi.pinLogin(ctx, who.trim(), p1, p2, p3)
+                        // v3.7.0: uidOrMid 传空串，后端用密码组合索引定位账号。
+                        com.bililite.core.BackendApi.pinLogin(ctx, "", p1, p2, p3)
                         onDone()
                     } catch (e: com.bililite.core.BackendApi.HttpError) {
                         msg = when (e.status) {
                             403 -> "密码错误"
-                            404 -> "该账号未设置 PIN"
+                            404 -> "没有找到匹配的账号，请确认三个密码与设置时一致"
                             429 -> "尝试过多，请 15 分钟后再试"
                             else -> "登录失败（${e.status}）"
                         }
@@ -3968,56 +3983,55 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
             color = C.t2, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 2.dp))
         Spacer(Modifier.height(14.dp))
 
-        // —— 语音识别（ASR）v2.3: 用户可自定义 ——
+        // —— 语音识别（ASR）v3.7.0: 后端不再提供服务，必须自填 ——
         NeoGroupLabel("语音识别（ASR）")
         Spacer(Modifier.height(8.dp))
         com.bililite.ainotes.AiEndpointPolicy.loadAsr(ctx)
-        var asrCustom by remember { mutableStateOf(com.bililite.ainotes.AiEndpointPolicy.ASR_KEY.isNotBlank()) }
         var asrEp by remember { mutableStateOf(com.bililite.ainotes.AiEndpointPolicy.ASR_ENDPOINT) }
         var asrModel by remember { mutableStateOf(com.bililite.ainotes.AiEndpointPolicy.ASR_MODEL) }
         var asrKey by remember { mutableStateOf(com.bililite.ainotes.AiEndpointPolicy.ASR_KEY) }
         var asrSaved by remember { mutableStateOf(false) }
+        var asrErr by remember { mutableStateOf("") }
         TeakCard(color = com.bililite.core.C.card, contentPadding = PaddingValues(0.dp),
             shape = RoundedCornerShape(com.bililite.core.Neo.rMd), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    RadioButton(selected = !asrCustom, onClick = {
-                        asrCustom = false
-                        com.bililite.ainotes.AiEndpointPolicy.saveAsr(ctx, asrEp, asrModel, "")
-                        asrSaved = true
-                    })
-                    Column(Modifier.weight(1f)) {
-                        Text("内置服务", color = C.t1, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text("走云端转发并计积分，无需配置", color = C.t2, fontSize = 11.sp)
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    RadioButton(selected = asrCustom, onClick = { asrCustom = true })
-                    Column(Modifier.weight(1f)) {
-                        Text("自定义 ASR", color = C.t1, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text("填自己的服务地址和 Key，直连不计积分", color = C.t2, fontSize = 11.sp)
-                    }
-                }
-                if (asrCustom) {
-                    Spacer(Modifier.height(8.dp))
-                    TeakTextField(asrEp, { asrEp = it; asrSaved = false }, label = { Text("服务地址（OpenAI 兼容）") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(
+                    "后端已不再提供语音识别服务，AI 生成字幕需要你自己填一个 OpenAI 兼容的 ASR 接口。",
+                    color = C.t2, fontSize = 11.sp, lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "没填的话，生成字幕会直接提示去配置，不再悄悄走云端。",
+                    color = C.t3, fontSize = 11.sp, lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                TeakTextField(asrEp, { asrEp = it; asrSaved = false; asrErr = "" },
+                    label = { Text("Base URL（OpenAI 兼容，如 https://xxx/v1）") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                TeakTextField(asrModel, { asrModel = it; asrSaved = false; asrErr = "" },
+                    label = { Text("模型名") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                TeakTextField(asrKey, { asrKey = it; asrSaved = false; asrErr = "" },
+                    label = { Text("API Key") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        if (asrKey.isBlank()) { asrErr = "API Key 不能为空"; return@Button }
+                        val ep = asrEp.trim()
+                        if (!ep.startsWith("https://")) { asrErr = "Base URL 必须以 https:// 开头"; return@Button }
+                        com.bililite.ainotes.AiEndpointPolicy.saveAsr(ctx, ep, asrModel, asrKey)
+                        asrSaved = true; asrErr = ""
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = C.t1, contentColor = BILICARD),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text("保存 ASR 配置", fontSize = 13.sp) }
+                if (asrErr.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
-                    TeakTextField(asrModel, { asrModel = it; asrSaved = false }, label = { Text("模型名") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(6.dp))
-                    TeakTextField(asrKey, { asrKey = it; asrSaved = false }, label = { Text("API Key") },
-                        singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = {
-                            com.bililite.ainotes.AiEndpointPolicy.saveAsr(ctx, asrEp, asrModel, asrKey)
-                            asrSaved = true
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = C.t1, contentColor = BILICARD),
-                        shape = RoundedCornerShape(10.dp)
-                    ) { Text("保存 ASR 配置", fontSize = 13.sp) }
+                    Text(asrErr, color = Color(0xFFE5484D), fontSize = 11.sp)
                 }
                 if (asrSaved) {
                     Spacer(Modifier.height(6.dp))

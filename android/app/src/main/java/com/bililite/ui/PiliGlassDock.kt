@@ -62,9 +62,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -329,11 +332,8 @@ fun PiliGlassNavigationBar(
         // v3.6.1：磨砂玻璃底栏 + 唯一一枚清晰选中胶囊。
         // 旧版在这里叠了两整行 tab（灰底行 + 裁进胶囊的粉字行）再叠按压透镜，
         // 玻璃又几乎全透，结果是「粉色胶囊和灰色胶囊同时看见」且字被底图冲得看不清。
-        val shellStyle = remember { GlassStyle.shell(32.dp, refraction = false) }
+        val shellStyle = remember { GlassStyle.shell(32.dp, refraction = true) }
         val stadium = RoundedCornerShape(50)
-        val pillFill = if (dark) Color.White.copy(alpha = 0.13f) else Teak.accent.copy(alpha = 0.15f)
-        val pillBorder = Teak.accent.copy(alpha = if (dark) 0.50f else 0.42f)
-        val pillEdge = if (dark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.75f)
 
         Box(
             Modifier
@@ -426,13 +426,15 @@ fun PiliGlassNavigationBar(
                     }
                 }
         ) {
-            // 1) 栏体：磨砂玻璃底，尺寸固定为布局尺寸（缩放交给外层 graphicsLayer）
+            // 1) 栏体：PiliGlass 极致档液态玻璃（30% 透光 + 模糊 3 + 饱和度 1.95 + 边缘折射 24）
+            //    v3.7.0：sampling 重新打开 —— 之前 sampling=false 让 shell 永远走兜底色，
+            //    整条栏看着就是一块不透明胶囊。
             if (glassOn) {
                 LiquidGlassPanel(
                     modifier = Modifier.fillMaxSize(),
                     shape = stadium,
                     style = shellStyle,
-                    sampling = false,
+                    sampling = true,
                 ) {}
             } else {
                 Box(
@@ -444,11 +446,17 @@ fun PiliGlassNavigationBar(
                 )
             }
 
-            // 2) 唯一选中胶囊：柔和的品牌色底 + 一根细描边，不再有第二层灰色/粉色叠层。
-            //    胶囊与图标行共用同一套布局坐标，并夹在栏体内，按压时也不会冲出栏体。
+            // 2) 选中胶囊：PiliGlass 的 selectedFill 是「很淡的一层」而不是实心卡片：
+            //    暗色白 16% / 亮色黑 10%（liquid 档 dockSelected），按下时更是几乎透明 ——
+            //    因为按下位置由清玻璃透镜接管。旧版用 C.card 62%/92% 的实心底 + 品牌色描边，
+            //    这就是用户说的「胶囊感」。
             val maxPillH = barHeightPx - with(density) { 8.dp.toPx() }
             val pillHC = minOf(pillH, maxPillH)
             val pillTopC = (barHeightPx - pillHC) / 2f
+            val selectedFill = if (dark) Color.White.copy(alpha = 0.16f)
+                               else Color.Black.copy(alpha = 0.10f)
+            val pillLensFill = Color.Black.copy(alpha = 0.03f)
+            val pillColor = androidx.compose.ui.graphics.lerp(selectedFill, pillLensFill, press)
             Box(
                 Modifier
                     .offset { IntOffset(pillLeft.roundToInt(), pillTopC.roundToInt()) }
@@ -457,29 +465,76 @@ fun PiliGlassNavigationBar(
                         with(density) { pillHC.toDp() }
                     )
                     .clip(stadium)
-                    .background(C.card.copy(alpha = if (dark) 0.62f else 0.92f))
-                    .background(pillFill)
-                    .border(1.dp, pillBorder, stadium)
+                    .background(pillColor)
             )
 
-            // 3) 单行 tab：颜色按与胶囊中心的距离连续过渡（胶囊外灰、胶囊内品牌色）
+            // 3) tab 双层裁剪（PiliGlass _fullBar 的做法）：
+            //    胶囊外圈画一遍（次要色），胶囊内再画一遍（强调色）。
+            //    旧版用「按距离连续染色」既不是这个效果，也会在拖动时出现半灰半粉的脏色。
             DockTabRow(
                 items = items,
                 tabDp = tabDp,
-                pos = pos,
-                press = press,
-                modifier = Modifier.fillMaxSize().padding(horizontal = padDp)
+                tint = C.t2,
+                press = 0f,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = padDp)
+                    .drawWithContent {
+                        val path = pillPath(pillLeft - padPx, pillTopC, pillW, pillHC)
+                        clipPath(path, clipOp = ClipOp.Difference) { this@drawWithContent.drawContent() }
+                    }
             )
+            DockTabRow(
+                items = items,
+                tabDp = tabDp,
+                tint = Teak.accent,
+                press = press,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = padDp)
+                    .drawWithContent {
+                        val path = pillPath(pillLeft - padPx, pillTopC, pillW, pillHC)
+                        clipPath(path) { this@drawWithContent.drawContent() }
+                    }
+            )
+
+            // 4) 按下时的清玻璃透镜（PiliGlass: refraction 10/14 + depthEffect + 色散 0.5 + 内阴影）
+            if (glassOn && press > 0.01f) {
+                LiquidGlassPanel(
+                    modifier = Modifier
+                        .offset { IntOffset(pillLeft.roundToInt(), pillTopC.roundToInt()) }
+                        .size(
+                            with(density) { pillW.toDp() },
+                            with(density) { pillHC.toDp() }
+                        ),
+                    shape = stadium,
+                    style = androidx.compose.runtime.remember(press) {
+                        GlassStyle.lens(28.dp, press)
+                    },
+                    sampling = true,
+                ) {}
+            }
         }
     }
 }
 
-/** 单行 tab：图标 24dp + 标签 11sp；选中项随胶囊位置连续着色并轻微放大。 */
+/** 胶囊形的圆角矩形路径（用于 tab 双层裁剪）。坐标是栏体本地坐标。 */
+private fun pillPath(left: Float, top: Float, w: Float, h: Float): androidx.compose.ui.graphics.Path =
+    androidx.compose.ui.graphics.Path().apply {
+        addRoundRect(
+            androidx.compose.ui.geometry.RoundRect(
+                androidx.compose.ui.geometry.Rect(left, top, left + w, top + h),
+                androidx.compose.ui.geometry.CornerRadius(h / 2f)
+            )
+        )
+    }
+
+/** tab 行：图标 24dp + 标签 11sp；只在胶囊内部时放大（PiliGlass: 1 → 1.2）。 */
 @Composable
 private fun DockTabRow(
     items: List<GlassNavItem>,
     tabDp: Dp,
-    pos: Float,
+    tint: Color,
     press: Float,
     modifier: Modifier = Modifier,
 ) {
@@ -488,19 +543,10 @@ private fun DockTabRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEachIndexed { index, item ->
-            val dist = abs((index + 0.5f) - (pos + 0.5f)).coerceIn(0f, 1f)
-            val raw = 1f - dist
-            val focus = raw * raw * (3f - 2f * raw)
-            val tint = androidx.compose.ui.graphics.lerp(C.t2, Teak.accent, focus)
-            val scale = 1f + 0.05f * focus + 0.07f * press * focus
             Column(
                 modifier = Modifier
                     .width(tabDp)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    },
+                    .fillMaxHeight(),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -516,7 +562,7 @@ private fun DockTabRow(
                     fontSize = if (item.label.length > 6) 9.sp else 11.sp,
                     lineHeight = 12.sp,
                     color = tint,
-                    fontWeight = if (focus > 0.5f) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = if (press > 0.01f) FontWeight.SemiBold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     softWrap = false,

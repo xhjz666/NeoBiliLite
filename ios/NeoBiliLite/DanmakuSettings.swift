@@ -13,12 +13,14 @@ struct DanmakuConfig: Codable, Equatable {
     var showArea: Double = 0.5
     var fontScale: Double = 1.0
     /// 0..8，对应字重 100..900
-    var fontWeight: Int = 5
+    // v3.7.0: 默认 400（B 站网页端就是 normal）。粗体 + 描边会糊成一坨。
+    var fontWeight: Int = 3
     /// 描边宽度 = 字号的百分比；0 = 关闭描边
-    var strokeWidth: Double = 6.0
+    // v3.7.0: 描边更细，贴近 B 站网页端那圈细黑边
+    var strokeWidth: Double = 3.0
     /// 0 黑 / 1 白 / 2 深灰
     var strokeColor: Int = 0
-    var strokeAlpha: Double = 0.92
+    var strokeAlpha: Double = 0.9
     var scrollDuration: Double = 7.0
     var staticDuration: Double = 4.0
     var lineHeight: Double = 1.6
@@ -81,12 +83,17 @@ struct DanmakuText: View {
     let text: String
     let color: Color
     let config: DanmakuConfig
+    /// v3.7.0: 画布高度。字号跟它走（1080p 下 25px ≈ 高度 2.3%），对齐 B 站网页端。
+    var canvasHeight: CGFloat = 0
 
-    private var fontSize: CGFloat { 15 * CGFloat(config.fontScale) }
+    private var fontSize: CGFloat {
+        let base = canvasHeight > 0 ? canvasHeight * 0.023 : 15
+        return base * CGFloat(config.fontScale)
+    }
 
     private var strokeRadius: CGFloat {
         guard config.strokeOn else { return 0 }
-        return max(0.6, fontSize * CGFloat(config.strokeWidth) / 100.0 / 2.0)
+        return max(0.4, fontSize * CGFloat(config.strokeWidth) / 100.0 / 2.0)
     }
 
     var body: some View {
@@ -94,6 +101,8 @@ struct DanmakuText: View {
             .font(.system(size: fontSize, weight: config.swiftFontWeight))
             .lineLimit(1)
             .fixedSize()
+            // v3.7.0: 柔和黑色阴影（B 站 text-shadow 的等价物），描边调细后仍保证亮背景可读
+            .shadow(color: Color.black.opacity(0.55 * (config.strokeAlpha)), radius: fontSize * 0.05, x: 0, y: 0)
 
         if config.strokeOn {
             let r = strokeRadius

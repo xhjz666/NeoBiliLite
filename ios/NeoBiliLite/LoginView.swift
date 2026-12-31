@@ -166,16 +166,10 @@ struct LoginView: View {
 
     private var pinContent: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("输入云端 UID 或 B 站 UID，以及之前设置的 3 个 PIN 密码，换设备免扫码恢复登录。")
+            // v3.7.0: 不用再填 UID —— 三个 PIN 本身就能定位账号。
+            Text("输入之前设置的 3 个 PIN 密码，换设备免扫码恢复登录（不用记 UID）。")
                 .font(.system(size: 12))
                 .foregroundStyle(C.t2)
-            TextField("UID / B站 UID", text: $pinUid)
-                .keyboardType(.asciiCapable)
-                .autocapitalization(.none)
-                .disableAutocorrection(true)
-                .padding(11)
-                .background(C.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .foregroundStyle(C.t1)
             HStack(spacing: 8) {
                 SecureField("PIN 1", text: $pin1)
                     .keyboardType(.numberPad)
@@ -284,14 +278,13 @@ struct LoginView: View {
 
     private func loginWithPin() async {
         errorText = ""
-        let uid = pinUid.trimmingCharacters(in: .whitespacesAndNewlines)
-        if uid.isEmpty || pin1.isEmpty || pin2.isEmpty || pin3.isEmpty {
-            errorText = "请填完 UID 和 3 个 PIN 密码"
+        if pin1.count < 4 || pin2.count < 4 || pin3.count < 4 {
+            errorText = "三个 PIN 密码都至少 4 位"
             return
         }
         busy = true
         do {
-            try await app.backend.pinLogin(uidOrMid: uid, pin1: pin1, pin2: pin2, pin3: pin3)
+            try await app.backend.pinLogin(uidOrMid: "", pin1: pin1, pin2: pin2, pin3: pin3)
             await app.afterBiliLogin()
         } catch {
             errorText = error.localizedDescription

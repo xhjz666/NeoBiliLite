@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -34,16 +35,21 @@ import androidx.compose.ui.unit.sp
  * 与 PiliGlass 的 `DanmakuOption` 语义一致。
  */
 /**
- * v3.6.3 — 弹幕文字渲染（描边 + 填充），播放器与设置预览共用。
+ * v3.7.0 — 弹幕文字渲染，对齐 B 站网页端样式。
  *
- * 旧版为什么「糊得要死」：
- *   1. 描边宽度写死 1.5dp，在 3x 屏上约 4.5px，比 15sp 字的笔画还粗，
- *      白字被一圈半透明黑边包住，笔画之间的空隙全被填平；
- *   2. 描边色固定 0xB3（70%）黑，叠在亮色画面上就是一团灰雾；
- *   3. 描边和填充各量一次，但描边用 Stroke(width*2) 画的是**整字轮廓**，
- *      实际视觉上比预期粗一倍。
- * 现在描边宽度按「字号的百分比」算（默认 6%），颜色/不透明度可调，
- * 拉到 0 就完全关闭描边。
+ * B 站网页端的弹幕实际是：
+ *   · 字号跟播放器高度走（1080p 下 25px ≈ 高度的 2.3%），不是固定 sp —— 同一份
+ *     设置在手机和平板上看起来一样大，旧版写死 15sp 在平板上小得看不清；
+ *   · 字重 normal（400），不是粗体 —— 粗体在有描边时笔画会糊成一坨；
+ *   · 白字 + 一圈很细的黑描边，再叠一层柔和的黑色 text-shadow，
+ *     亮背景（白板书、天空）上也能读清，暗背景上又不显脏。
+ *
+ * 旧版为什么丑且看不清：
+ *   1. 字号写死 15sp，平板上过小；
+ *   2. 默认字重 600，笔画本来就粗，再加描边直接糊平；
+ *   3. Compose 的 Stroke 是**居中描边**，一半压在字里面 —— 想要 1px 的外描边
+ *      得给 width=2px，旧版给多少就吃掉多少笔画，视觉上比预期粗一倍；
+ *   4. 只有描边没有阴影，描边一旦调细，亮背景上白字就彻底看不见。
  */
 internal object DanmakuTextRenderer {
 
@@ -84,16 +90,24 @@ internal object DanmakuTextRenderer {
             0, 0xFFFFFF -> Color.White
             else -> Color(0xFF000000.toInt() or color)
         }
+        // 柔和阴影：B 站 text-shadow 的等价物。描边被调细或关掉时，靠它保住可读性。
+        val shadowBlur = with(density) { (fontSizeSp * 0.10f).sp.toPx() }.coerceAtLeast(0.8f)
         val base = TextStyle(
             fontSize = fontSizeSp.sp,
-            fontWeight = if (isUp) FontWeight.Bold else weightOf(fontWeight),
+            fontWeight = if (isUp) FontWeight.W600 else weightOf(fontWeight),
             color = fillColor,
+            shadow = androidx.compose.ui.graphics.Shadow(
+                color = Color.Black.copy(alpha = 0.55f * config.strokeAlpha.coerceIn(0f, 1f)),
+                offset = Offset(0f, 0f),
+                blurRadius = shadowBlur,
+            ),
         )
         val fill = measurer.measure(AnnotatedString(text), style = base, maxLines = 1)
         if (!config.strokeOn) return fill to null
-        // 描边宽度 = 字号(sp) × 百分比，再按密度换成像素；上限 20% 字号，防止把字糊平。
-        val strokeSp = (fontSizeSp * config.strokeWidth / 100f).coerceIn(0f, fontSizeSp * 0.2f)
-        val strokePx = with(density) { strokeSp.sp.toPx() }.coerceAtLeast(0.6f)
+        // Compose 的 Stroke 是居中描边：字外面只露出 width/2。
+        // 所以要给 2 倍的 width，才能得到「配置里写的那个外扩宽度」。
+        val outerSp = (fontSizeSp * config.strokeWidth / 100f).coerceIn(0f, fontSizeSp * 0.2f)
+        val strokePx = (with(density) { outerSp.sp.toPx() } * 2f).coerceAtLeast(1.2f)
         val stroke = measurer.measure(
             AnnotatedString(text),
             style = base.copy(color = strokeColorOf(config), drawStyle = Stroke(width = strokePx)),
@@ -131,8 +145,15 @@ fun DanmakuOverlay(
         flying.clear(); laneFreeAt.clear(); lastSec = -1; lastPos = -1L
     }
 
-    val fontSp = 15f * config.fontScale
-    val baseFontPx = with(density) { fontSp.sp.toPx() }
+    // v3.7.0: 字号跟播放器高度走，对齐 B 站网页端（1080p 下 25px ≈ 高度 2.3%）。
+    // 旧版写死 15sp：手机上还行，平板上小得看不清；同一份设置换设备观感差一倍。
+    // 用 onSizeChanged 拿真实高度；拿不到时先按 15sp 兜底，避免首帧无弹幕。
+    var viewH by remember { mutableFloatStateOf(0f) }
+    val fontPx = if (viewH > 0f) {
+        (viewH * 0.023f * config.fontScale).coerceIn(with(density) { 10.sp.toPx() }, with(density) { 40.sp.toPx() })
+    } else with(density) { (15f * config.fontScale).sp.toPx() }
+    val fontSp = with(density) { fontPx.toSp().value }
+    val baseFontPx = fontPx
     val laneH = baseFontPx * config.lineHeight
 
     LaunchedEffect(items, enabled, config) {
@@ -202,7 +223,12 @@ fun DanmakuOverlay(
         }
     }
 
-    Canvas(modifier.fillMaxSize()) {
+    Canvas(
+        modifier.fillMaxSize().onSizeChanged {
+            val h = it.height.toFloat()
+            if (h != viewH) viewH = h
+        }
+    ) {
         @Suppress("UNUSED_EXPRESSION") frameTick
         if (size.width != canvasW) canvasW = size.width
         if (size.height != canvasH) canvasH = size.height

@@ -551,7 +551,8 @@ object BackendApi {
         val conn = URL(BASE_URL + "/api/ai/chat").openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
         conn.connectTimeout = 12_000
-        conn.readTimeout = 180_000
+        // v3.7.0: 与 AiClient 对齐——推理模型安静思考期间不能把连接判死
+        conn.readTimeout = 300_000
         conn.setRequestProperty("Accept", "text/event-stream")
         conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         conn.setRequestProperty("User-Agent", "NeoBiliLite/2.0 (Android)")
@@ -730,14 +731,17 @@ object BackendApi {
         json
     }
 
-    /** 清数据/换设备后，用 uid（或 B 站 UID）+ 3 个密码换回 cookie 直接进入。
-     *  v2.3: uidOrMid 传云端 uid 或纯数字 B 站 UID 均可（数字按 mid 处理）。 */
+    /** 清数据/换设备后，用 3 个密码换回 cookie 直接进入。
+     *  v2.3: uidOrMid 传云端 uid 或纯数字 B 站 UID 均可（数字按 mid 处理）。
+     *  v3.7.0: uidOrMid 可传空串——后端用「三个密码」的索引直接定位账号，免填 UID。 */
     suspend fun pinLogin(
         ctx: Context, uidOrMid: String, pin1: String, pin2: String, pin3: String
     ): JSONObject = withContext(Dispatchers.IO) {
         val body = JSONObject().put("pin1", pin1).put("pin2", pin2).put("pin3", pin3)
         val raw = uidOrMid.trim()
-        if (raw.matches(Regex("^\\d{1,20}$")) && !raw.all { it == '0' }) body.put("mid", raw) else body.put("uid", raw)
+        if (raw.isNotEmpty()) {
+            if (raw.matches(Regex("^\\d{1,20}$")) && !raw.all { it == '0' }) body.put("mid", raw) else body.put("uid", raw)
+        }
         val json = call(ctx, "/api/pin/login", M.POST, body, auth = false)
         // 换回 cookie：后端可能直接下发 cookie，或下发 token 后再取
         val d = json.optJSONObject("data") ?: json

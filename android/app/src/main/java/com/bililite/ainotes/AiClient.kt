@@ -780,6 +780,9 @@ class AiClient(private val store: AiNotesStore) {    suspend fun send(
         private const val MAX_HISTORY_MESSAGES = 24
         private const val CONNECT_TIMEOUT_MS = 15_000
         // 流式下这个超时是"两块之间的最长间隔"，不是整段总时长。
-        private const val STREAM_READ_TIMEOUT_MS = 90_000
+        // v3.7.0: 90 秒太短了。推理模型（BiliLearn 用的就是）会先安静思考几分钟再吐第一个字，
+        // 这期间一个字节都收不到，90 秒一到就被当成断流 —— 表现就是「回答超时 / 返回不完整」。
+        // 提到 5 分钟，让 LearnGenerator 自己的 6 分钟硬超时来做最终裁决。
+        private const val STREAM_READ_TIMEOUT_MS = 300_000
     }
 }

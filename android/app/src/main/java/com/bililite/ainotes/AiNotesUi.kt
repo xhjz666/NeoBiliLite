@@ -453,50 +453,7 @@ internal fun AiConversationDialog(
     AiPanel(onDismiss, blockDismiss = sending || export.busy || writingCapture, inline = inline) { isle ->
         AiHeader(if (mode == AiRequestMode.SUMMARY) "视频总结" else "AI 视频笔记", onDismiss,
             !sending && !export.busy && !writingCapture) {
-            // v1.2.0 feat: 当前模型 chip，点击进入模型选择（用户不选=后端默认）
-            if (builtInProvider && com.bililite.core.BackendApi.isAuthed(ctxCompat)) {
-                val modelFeatureKey = if (mode == AiRequestMode.SUMMARY) "summary" else "ask"
-                val selected = remember(modelFeatureKey, modelRevision) {
-                    com.bililite.core.ModelChoice.selected(ctxCompat, modelFeatureKey)
-                }
-                val selName = selected?.let { id ->
-                    (0 until (modelConfig?.models?.length() ?: 0)).firstNotNullOfOrNull { i ->
-                        modelConfig?.models?.optJSONObject(i)?.takeIf { it.optString("id") == id }
-                            ?.optString("name")
-                    } ?: id
-                } ?: "默认模型"
-                val selBrand = com.bililite.ainotes.AiBrands.detect(selected, selName)
-                Row(
-                    Modifier.clip(RoundedCornerShape(50))
-                        .background(AiBlue.copy(alpha = 0.10f))
-                        .teakClickable(enabled = !sending) { showModelPicker = true }
-                        .padding(start = 5.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AiBrandBadge(brand = selBrand, name = selName, size = 18.dp)
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        selName, fontSize = 11.sp, color = AiBlue, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 96.dp)
-                    )
-                    Icon(Icons.Filled.ExpandMore, contentDescription = "选择模型", tint = AiBlue,
-                        modifier = Modifier.size(14.dp))
-                }
-                // v2.1.2: 现代化模型选择浮层（图标+名称+标签徽章+倍率），数据以后端为准
-                if (showModelPicker) {
-                    ModelPickerDialog(
-                        models = modelConfig?.models,
-                        currentId = selected,
-                        onPick = { id ->
-                            com.bililite.core.ModelChoice.save(ctxCompat, modelFeatureKey, id)
-                            modelRevision++
-                            showModelPicker = false
-                        },
-                        onDismiss = { showModelPicker = false }
-                    )
-                }
-            }
+            // v3.7.0: 模型选择已移到发送框右下角（ZCode 样式），标题栏只留功能按钮。
             Box {
                 IconButton(onClick = { showActions = true }, enabled = !sending && !export.busy) {
                     Icon(Icons.Default.Description, contentDescription = "笔记操作", tint = C.t1)
@@ -596,18 +553,8 @@ internal fun AiConversationDialog(
         ).joinToString(" · ")
         Text(contextLabel, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
             style = MaterialTheme.typography.bodySmall, color = C.t2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        // v3.5.2: ChatGPT「用量」同款面板——档位胶囊 + 两条额度进度
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = C.card,
-            border = BorderStroke(1.dp, C.line.copy(alpha = 0.7f)),
-            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
-        ) {
-            com.bililite.core.QuotaProgressPanel(
-                quota = quotaSnapshot,
-                modifier = Modifier.fillMaxWidth().padding(12.dp)
-            )
-        }
+        // v3.7.0: 常驻额度面板已移除——它挤掉了对话区，导致 AI 回答显示不出来（图2 的 bug）。
+        // 额度改在发送框右下角的模型选择器里显示。
         HorizontalDivider(color = C.line)
 
         if (!loaded) {
@@ -763,6 +710,53 @@ internal fun AiConversationDialog(
                                 modifier = Modifier.size(17.dp))
                         }
                         Spacer(Modifier.weight(1f))
+                        // v3.7.0: ZCode 样式——模型名就在发送键左边，点开是「额度 + 模型列表」。
+                        if (builtInProvider && com.bililite.core.BackendApi.isAuthed(ctxCompat)) {
+                            val modelFeatureKey = if (mode == AiRequestMode.SUMMARY) "summary" else "ask"
+                            val selected = remember(modelFeatureKey, modelRevision) {
+                                com.bililite.core.ModelChoice.selected(ctxCompat, modelFeatureKey)
+                            }
+                            val selName = selected?.let { id ->
+                                (0 until (modelConfig?.models?.length() ?: 0)).firstNotNullOfOrNull { i ->
+                                    modelConfig?.models?.optJSONObject(i)?.takeIf { it.optString("id") == id }
+                                        ?.optString("name")
+                                } ?: id
+                            } ?: "默认模型"
+                            val selBrand = com.bililite.ainotes.AiBrands.detect(selected, selName)
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(C.t1.copy(alpha = 0.05f))
+                                    .teakClickable(enabled = !sending) { showModelPicker = true }
+                                    .padding(start = 5.dp, end = 7.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AiBrandBadge(brand = selBrand, name = selName, size = 18.dp)
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    selName, fontSize = 12.sp, color = C.t2,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 120.dp)
+                                )
+                                Icon(Icons.Filled.ExpandMore, contentDescription = "选择模型",
+                                    tint = C.t3, modifier = Modifier.size(15.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            if (showModelPicker) {
+                                ModelPickerDialog(
+                                    models = modelConfig?.models,
+                                    currentId = selected,
+                                    quota = quotaSnapshot,
+                                    onPick = { id ->
+                                        com.bililite.core.ModelChoice.save(ctxCompat, modelFeatureKey, id)
+                                        modelRevision++
+                                        showModelPicker = false
+                                    },
+                                    onDismiss = { showModelPicker = false }
+                                )
+                            }
+                        }
                         if (sending || export.busy) {
                             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = AiBlue)
                             Spacer(Modifier.width(6.dp))
@@ -1416,21 +1410,29 @@ internal fun ModelPickerDialog(
     currentId: String?,
     onPick: (String?) -> Unit,
     onDismiss: () -> Unit,
+    /** v3.7.0: 额度快照。传了就显示额度区（ZCode 样式：选择器顶部先看额度，再选模型）。 */
+    quota: com.bililite.core.UserQuota? = null,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(20.dp), color = C.card,
+            shape = RoundedCornerShape(22.dp), color = C.card,
             border = BorderStroke(1.dp, C.line),
             modifier = Modifier.widthIn(min = 300.dp, max = 420.dp).fillMaxWidth()
         ) {
             // v2.4.1: 模型多时列表会超出屏幕，这里限高并允许滚动
             Column(
                 Modifier.padding(vertical = 14.dp)
-                    .heightIn(max = 480.dp)
+                    .heightIn(max = 520.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                if (quota != null) {
+                    QuotaHeader(quota)
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider(color = C.line.copy(alpha = 0.6f))
+                    Spacer(Modifier.height(6.dp))
+                }
                 Text(
-                    "选择模型", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = C.t1,
+                    "模型", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = C.t3,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                 )
                 ModelRow(
@@ -1456,6 +1458,98 @@ internal fun ModelPickerDialog(
                 }
                 Spacer(Modifier.height(4.dp))
             }
+        }
+    }
+}
+
+/**
+ * v3.7.0: 模型选择器顶部的额度区。
+ *
+ * 重新设计的理由：旧版是「两行文字 + 两根进度条」，信息密度低且占掉整块对话区。
+ * 现在改成 ZCode 那种「先看还剩多少，再选模型」的紧凑卡片：
+ *   · 左上：剩余积分大数字（用户真正关心的是「我还能用多少」，不是「已用多少」）
+ *   · 右上：档位胶囊
+ *   · 下方：两条细进度条，条上直接标窗口名，条尾标「已用/总额」
+ */
+@Composable
+private fun QuotaHeader(quota: com.bililite.core.UserQuota) {
+    val remain5 = (quota.fiveHour - quota.fiveHourUsed).coerceAtLeast(0.0)
+    val remainW = (quota.week - quota.weekUsed).coerceAtLeast(0.0)
+    // 剩余占比低的用红/橙提醒，够用时用品牌色
+    val low5 = quota.fiveHour > 0 && remain5 / quota.fiveHour < 0.12
+    val lowW = quota.week > 0 && remainW / quota.week < 0.12
+    val warn = Color(0xFFE5484D)
+    val tierColor = when (quota.tier.trim().lowercase()) {
+        "pro" -> Color(0xFFFFB340)
+        "plus" -> Color(0xFF7A5AF8)
+        else -> Color(0xFF8A8F98)
+    }
+    Column(Modifier.padding(horizontal = 20.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text("剩余积分", fontSize = 11.sp, color = C.t3)
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        "%.1f".format(remainW),
+                        fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.t1,
+                        lineHeight = 28.sp
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("本周可用", fontSize = 11.sp, color = C.t3,
+                        modifier = Modifier.padding(bottom = 3.dp))
+                }
+            }
+            Text(
+                when (quota.tier.trim().lowercase()) {
+                    "pro" -> "Pro"; "plus" -> "Plus"; else -> "Free"
+                },
+                color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(tierColor)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        QuotaMeter(
+            label = "5 小时窗口",
+            used = quota.fiveHourUsed, limit = quota.fiveHour,
+            frac = quota.fiveHourFrac, color = if (low5) warn else AiBlue
+        )
+        Spacer(Modifier.height(9.dp))
+        QuotaMeter(
+            label = "本周",
+            used = quota.weekUsed, limit = quota.week,
+            frac = quota.weekFrac, color = if (lowW) warn else AiBlue
+        )
+    }
+}
+
+/** 一条额度进度：左标窗口名，右标「已用 / 总额」，下压一根 5dp 圆角条。 */
+@Composable
+private fun QuotaMeter(label: String, used: Double, limit: Double, frac: Float, color: Color) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 11.sp, color = C.t2, modifier = Modifier.weight(1f))
+            Text(
+                "%.2f / %.0f".format(used, limit),
+                fontSize = 11.sp, color = C.t3, fontWeight = FontWeight.Medium
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Box(
+            Modifier.fillMaxWidth().height(5.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(C.line.copy(alpha = 0.7f))
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(frac.coerceAtLeast(if (frac > 0f) 0.02f else 0f))
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(color)
+            )
         }
     }
 }

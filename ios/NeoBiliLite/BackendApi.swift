@@ -206,10 +206,13 @@ final class BackendApi {
     func pinLogin(uidOrMid: String, pin1: String, pin2: String, pin3: String) async throws {
         var body: JSON = ["pin1": pin1, "pin2": pin2, "pin3": pin3]
         let raw = uidOrMid.trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.range(of: "^\\d{1,20}$", options: .regularExpression) != nil && !raw.allSatisfy({ $0 == "0" }) {
-            body["mid"] = raw
-        } else {
-            body["uid"] = raw
+        // v3.7.0: 传空串时不带 uid/mid，后端用三个密码的索引定位账号。
+        if !raw.isEmpty {
+            if raw.range(of: "^\\d{1,20}$", options: .regularExpression) != nil && !raw.allSatisfy({ $0 == "0" }) {
+                body["mid"] = raw
+            } else {
+                body["uid"] = raw
+            }
         }
         let json = try await call("/api/pin/login", method: "POST", body: body, auth: false)
         let d = json.jobj("data") ?? json
