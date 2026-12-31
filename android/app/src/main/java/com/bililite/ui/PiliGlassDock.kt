@@ -498,22 +498,11 @@ fun PiliGlassNavigationBar(
                     }
             )
 
-            // 4) 按下时的清玻璃透镜（PiliGlass: refraction 10/14 + depthEffect + 色散 0.5 + 内阴影）
-            if (glassOn && press > 0.01f) {
-                LiquidGlassPanel(
-                    modifier = Modifier
-                        .offset { IntOffset(pillLeft.roundToInt(), pillTopC.roundToInt()) }
-                        .size(
-                            with(density) { pillW.toDp() },
-                            with(density) { pillHC.toDp() }
-                        ),
-                    shape = stadium,
-                    style = androidx.compose.runtime.remember(press) {
-                        GlassStyle.lens(28.dp, press)
-                    },
-                    sampling = true,
-                ) {}
-            }
+            // 4) v3.7.1：按下时的清玻璃透镜已移除。
+            //    它盖在 tab 之上、采样的却是"页面内容"而不是 tab 自己（liquid 库的采样源
+            //    只有 liquefiable 节点），结果按压瞬间图标和文字被整块抹掉——就是用户说的
+            //    「文字消失」。PiliGlass 里透镜能透出字，是因为 Flutter 的 BackdropFilter
+            //    采的是整个渲染层；这里没有等价能力，宁可不做透镜，保留胶囊放大与弹簧。
         }
     }
 }

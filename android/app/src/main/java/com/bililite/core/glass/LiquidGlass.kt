@@ -246,11 +246,15 @@ data class GlassStyle(
                     rimOpacity = 0.6f,
                 )
                 else -> GlassStyle(
-                    blurSigma = 3f, saturation = 1.95f, tintAlpha = 0.30f,
+                    // v3.7.1: blur 3 在 Compose 的 liquid 里等于「几乎没模糊」——页面上的
+                    // 黑字会以灰条的形式透出来，看着脏。参考 iOS 26 的 Dock，真正的磨砂
+                    // 需要 ~14dp 的模糊，再配合 1.8 的饱和度把透出来的色块揉成柔光。
+                    blurSigma = 14f, saturation = 1.8f, tintAlpha = 0.30f,
                     cornerRadius = radius, shadow = shellShadow,
                     rimOpacity = 0.75f,
-                    refractionHeight = if (refraction) 24f else 0f,
-                    refractionAmount = if (refraction) 24f else 0f,
+                    // 折射收敛一些：24 在中文标签旁边会拧出明显的波浪，容易显得"廉价"。
+                    refractionHeight = if (refraction) 12f else 0f,
+                    refractionAmount = if (refraction) 12f else 0f,
                 )
             }
         }
