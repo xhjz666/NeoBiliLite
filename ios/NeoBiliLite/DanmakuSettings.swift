@@ -179,9 +179,9 @@ struct DanmakuSettingsSheet: View {
                     }
                     group("描边颜色") {
                         HStack(spacing: 8) {
-                            chip("黑描边", cfg.strokeColor == 0) { apply(cfg.with(\.strokeColor, 0)) }
-                            chip("白描边", cfg.strokeColor == 1) { apply(cfg.with(\.strokeColor, 1)) }
-                            chip("深灰", cfg.strokeColor == 2) { apply(cfg.with(\.strokeColor, 2)) }
+                            chip("黑描边", cfg.strokeColor == 0) { _ in apply(cfg.with(\.strokeColor, 0)) }
+                            chip("白描边", cfg.strokeColor == 1) { _ in apply(cfg.with(\.strokeColor, 1)) }
+                            chip("深灰", cfg.strokeColor == 2) { _ in apply(cfg.with(\.strokeColor, 2)) }
                         }
                     }
                     slider("描边不透明度", value: cfg.strokeAlpha, range: 0...1.0, reset: 0.92,
@@ -322,7 +322,7 @@ private struct FlowChips: View {
 private extension DanmakuConfig {
     func with<T>(_ keyPath: WritableKeyPath<DanmakuConfig, T>, _ value: T) -> DanmakuConfig {
         var copy = self
-        copy[keyPath] = value
+        copy[keyPath: keyPath] = value
         return copy
     }
 }
