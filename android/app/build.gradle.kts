@@ -20,7 +20,6 @@ android {
             // 代码压缩/资源压缩统一由宿主 app 模块（CoursePilot 的 app）控制。
             isMinifyEnabled = false
         }
-        debug { isDebuggable = true }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
