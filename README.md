@@ -2,7 +2,7 @@
 
 ![NeoBiliLite](docs/assets/banner.png)
 
-**把 B 站，变成你的学习台。** 一款学习专注型的第三方 B 站客户端：AI 视频总结与 ChatGPT 风格对话、CoursePilot 学习工作台（课程导入 / 笔记整理 / FSRS 复习）、多线路播放与可调弹幕、番茄钟与自律模式、Free / Plus / Pro 额度进度，Android 与 iOS 双端。
+**把 B 站，变成你的学习台。** 一款学习专注型的第三方 B 站客户端：AI 视频总结与 ChatGPT 风格对话、学习工作台（课程导入 / 笔记脑图 / 自测错题 / FSRS-6 复习）、多线路播放与可调弹幕、番茄钟与自律模式、Free / Plus / Pro 额度进度，Android 与 iOS 双端。
 
 [![Release](https://img.shields.io/github/v/release/xhjz666/NeoBiliLite?color=FB7299&label=Release)](https://github.com/xhjz666/NeoBiliLite/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
@@ -20,7 +20,7 @@
 | 模块 | 能做什么 |
 |---|---|
 | **AI 视频总结与对话** | 一键总结当前视频，生成结构化学习笔记；SSE 流式输出、思考过程可折叠；ChatGPT 风格对话气泡与 5 小时 / 每周额度进度条 |
-| **CoursePilot 学习工作台（v3.7.3 整体内嵌）** | 导入本地视频 / B 站 / 网盘 / PDF·Word·EPUB 教材；语音转文稿与课件 OCR；章节、脑图、知识点、练习题、问答带时间戳出处；边看边记、暂停出板书、讲给 AI 听、费曼复述；FSRS-6 间隔复习、错题本、模拟考；Word / Obsidian / Anki 导出、WebDAV 加密同步。基于 MIT 协议的 CoursePilot 完整内嵌，并接入 NeoBiliLite 的云端 AI 配额与登录态 |
+| **学习工作台（原生 Compose）** | 导入 B 站课程 / 本地视频 / 粘贴讲稿；自动抓 CC 字幕；一键生成章节、摘要、笔记、脑图、自测题与记忆卡；错题本；FSRS-6 间隔复习；AI 走后端配额，与 App 其它功能同一套账号与界面 |
 | **播放器与弹幕** | durl 渐进式 MP4 主源 + WBI DASH 备选的多线路取流，兼容更多视频；gRPC 分段弹幕；弹幕设置：显示区域、不透明度、字号、字重、描边、滚动 / 静态时长、行高、按类型屏蔽、海量弹幕、固定转滚动、固定速度 |
 | **AI 笔记库** | 「问此刻」与对话笔记按视频归档，可搜索、导入导出 ZIP，一键回到原视频或跳转到对应时间 |
 | **专注与自律** | 番茄钟、每日专注目标、娱乐模式限时自动上锁、观看历史、学习统计、每日签到 |
@@ -31,9 +31,9 @@
 
 ## 🎯 特色功能
 
-- **学习工作台**：底部「学习」栏一键进入内嵌 CoursePilot；导入课程视频后自动转写、整理笔记与复习排期；AI 全部走 NeoBiliLite 云端配额（也可在设置里换成自己的模型）。
+- **原生学习工作台**：底部「学习」栏进入；导入 B 站课程 / 本地视频 / 讲稿，一键生成章节、摘要、笔记、脑图、自测题与记忆卡，按 FSRS-6 自动排期复习，错题自动收集。
 - **后台生成不中断**：生成学习笔记时退出学习页或切到后台，任务仍会继续；通知栏和页面进度条显示当前阶段与百分比，完成后自动保存，下次打开自动续跑。
-- **已登录即用**：B 站登录态与云端 token 自动同步给内嵌 CoursePilot，无需重复扫码或填 API Key。
+- **同一套体系**：学习工作台与主 App 共用登录、积分、AI 配额与 B 站登录态，无需重复扫码或另填 API Key。
 - **AI 笔记回到原视频**：AI 笔记库中每个视频都支持「回到原视频」，对话内的时间戳也可直接跳转对应进度。
 - **截图由你决定**：AI 对话中只有明确勾选「发送本次截图给 AI」时才会附带画面；未勾选时对话里不会显示或引用截图。
 - **ChatGPT 风格用量面板**：AI 对话页与「我的」积分卡展示档位胶囊与「5 小时额度 / 每周额度」进度条，用量偏高时变色提醒。
@@ -66,7 +66,7 @@
 
 - [PiliGlass](https://github.com/Xstars3279/PiliGlass)（GPL-3.0-or-later）——液态玻璃底栏材质与交互、视频取流与弹幕体验
 - [bdFun](https://github.com/QxTeak/bdFun)（GPL-3.0）——底栏交互与设计语言参考
-- [CoursePilot](https://github.com/wansui976/CoursePilot)（MIT）——「学习」模块整体内嵌（课程视频 → 笔记 → 复习），见 `coursepilot/`
+- [CoursePilot](https://github.com/wansui976/CoursePilot)（MIT）——学习工作台的产品形态、笔记/出题提示词口径与 FSRS-6 排期策略参考（本项目以原生 Kotlin 重写实现）
 - [BiliLearn-AI](https://github.com/yxyusage/BiliLearn-AI)（MIT）——旧版学习闭环的设计参考（v3.7.3 起由 CoursePilot 替代）
 
 完整第三方声明见 [NOTICE.md](NOTICE.md)。

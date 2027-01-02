@@ -1,10 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  v3.7.3：NeoBiliLite 以库模块形式并入内嵌 CoursePilot 的宿主工程。
-  应用级属性（Application 类、主题、图标、网络安全配置等）统一写在
-  coursepilot/course-ai/src-tauri/gen/android/app/src/main/AndroidManifest.xml，
-  这里只保留 NeoBiliLite 自己的组件与权限声明，由 Manifest Merger 合并进去。
--->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -16,7 +10,9 @@
     <!-- v2.8.0: 截图保存到系统相册（仅 API 28- 需要；29+ 走 MediaStore 无需权限） -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28"/>
-    <application>
+    <application android:name="com.bililite.app.App" android:label="@string/app_name" android:theme="@style/Theme.BiliLite" android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
+        android:networkSecurityConfig="@xml/network_security_config">
         <!-- v3.1.0: 导出 LaTeX 笔记时把 .tex 分享给其他应用 -->
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -28,7 +24,6 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <activity android:name="com.bililite.app.MainActivity" android:exported="true"
-            android:theme="@style/Theme.BiliLite"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

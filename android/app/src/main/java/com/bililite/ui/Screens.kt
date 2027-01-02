@@ -2722,6 +2722,7 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
                   onOpenAiNotes: () -> Unit = {},
                   onOpenScreenshots: () -> Unit = {},
                   onOpenPomodoro: () -> Unit = {},
+                  onOpenStudy: () -> Unit = {},
                   guestMode: Boolean = false,
                   onLogin: () -> Unit = {}) {
     val ctx = LocalContextSafe()
@@ -3269,9 +3270,9 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
                 "按视频归档 · 点一下回到当时进度 · 可存相册") {
                 onOpenScreenshots()
             },
-            ProfileRow(Icons.Filled.School, Color(0xFFE45C82), "CoursePilot 学习",
-                "课程笔记 · 脑图 · 自测 · 间隔复习 · 费曼") {
-                com.bililite.ui.CoursePilotEntry.open(ctx)
+            ProfileRow(Icons.Filled.School, Color(0xFFE45C82), "学习工作台",
+                "课程笔记 · 脑图 · 自测 · FSRS-6 复习") {
+                onOpenStudy()
             },
             ProfileRow(Icons.Filled.AutoAwesome, Color(0xFFAF52DE), "AI 笔记库", "总结与对话笔记") {
                 // v2.0 fix: 游客模式禁用 AI；登录用户才进入笔记库

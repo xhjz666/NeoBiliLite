@@ -3,11 +3,11 @@
 # NeoBiliLite v3.7.3 — 静态冒烟测试
 # ----------------------------------------------------------------------------
 # 沙箱/CI 没有 Android SDK 时，用本脚本做「不编译也能发现的大问题」检查：
-#   1. 版本号与包名（宿主工程 = 内嵌 CoursePilot 的 app 模块）
-#   2. 内嵌 CoursePilot 文件是否齐 / BiliLearn 是否已删干净
+#   1. 版本号与包名
+#   2. 学习工作台文件是否齐 / BiliLearn 是否已删干净
 #   3. Manifest 权限/服务声明
 #   4. 游客 AI 门禁是否落在所有关键路径
-#   5. CoursePilot 学习入口与桥接
+#   5. 学习工作台入口与接入
 #   6. Kotlin 括号平衡（粗筛语法破坏）
 #   7. 是否误提交第三方 API Key
 #
@@ -20,7 +20,6 @@ ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 APP="$ROOT/android/app"
 SRC="$APP/src/main/java/com/bililite"
 HOST="$ROOT/coursepilot/course-ai/src-tauri/gen/android"
-HOST_APP="$HOST/app/build.gradle.kts"
 PASS=0
 FAIL=0
 
@@ -32,34 +31,31 @@ echo "== NeoBiliLite v3.7.3 静态冒烟测试 =="
 echo "源码根目录: $ROOT"
 echo
 
-echo "[1] 版本与包名（宿主 = CoursePilot app 模块）"
-check "versionName = 3.7.3" "grep -q 'versionName = \"3.7.3\"' '$HOST_APP'"
-check "versionCode = 52" "grep -q 'versionCode = 52' '$HOST_APP'"
-check "applicationId = com.bililite.ai" "grep -q 'applicationId = \"com.bililite.ai\"' '$HOST_APP'"
-check "签名 = android/keystore/bililite-ai.p12" "grep -q 'android/keystore/bililite-ai.p12' '$HOST_APP'"
-check "依赖 :bililite 库模块" "grep -q 'project(\":bililite\")' '$HOST_APP'"
-check "后端 UA 已升级" "grep -q 'NeoBiliLite/' '$SRC/core/BackendApi.kt'"
+echo "[1] 版本与包名"
+check "versionName = 3.7.3" "grep -q 'versionName = \"3.7.3\"' '$APP/build.gradle.kts'"
+check "versionCode = 52" "grep -q 'versionCode = 52' '$APP/build.gradle.kts'"
+check "applicationId = com.bililite.ai" "grep -q 'applicationId = \"com.bililite.ai\"' '$APP/build.gradle.kts'"
+check "发布签名 = android/keystore/bililite-ai.p12" "grep -q 'keystore/bililite-ai.p12' '$APP/build.gradle.kts'"
 
 echo
-echo "[2] 内嵌 CoursePilot / BiliLearn 已替换"
-check "存在 CoursePilotEntry.kt" "[ -f '$SRC/ui/CoursePilotEntry.kt' ]"
-check "存在 host_bridge.rs" "[ -f '$ROOT/coursepilot/course-ai/src-tauri/src/host_bridge.rs' ]"
-check "存在 coursepilot/LICENSE（MIT）" "[ -f '$ROOT/coursepilot/LICENSE' ]"
-check "settings.gradle 引入 :bililite" "grep -q \"project(':bililite')\" '$HOST/settings.gradle'"
+echo "[2] 学习工作台 / BiliLearn 已替换"
+check "存在 StudyUi.kt" "[ -f '$SRC/study/StudyUi.kt' ]"
+check "存在 StudyRepository.kt" "[ -f '$SRC/study/StudyRepository.kt' ]"
+check "存在 FSRS-6 实现" "grep -q 'object Fsrs6' '$SRC/study/Fsrs6.kt'"
+check "存在提示词模板" "grep -q 'object StudyPrompts' '$SRC/study/StudyPrompts.kt'"
+check "存在单元测试 StudyCoreTest" "[ -f '$APP/src/test/java/com/bililite/study/StudyCoreTest.kt' ]"
 check "BiliLearn 目录已删除" "[ ! -d '$SRC/learn' ]"
 check "Manifest 无 LearnGenService" "! grep -q 'LearnGenService' '$APP/src/main/AndroidManifest.xml'"
 check "ainotes 无 AiRequestMode.LEARN" "! grep -rq 'AiRequestMode.LEARN' '$SRC/ainotes'"
 check "设置页无 learn 场景" "! grep -q '\"learn\"' '$SRC/ui/Screens.kt'"
-check "版本三处同步（iOS project.yml 除外说明见交接）" "grep -q '52' '$HOST_APP'"
+check "无内嵌 CoursePilot 残留" "[ ! -d '$ROOT/coursepilot' ] && ! grep -rq 'CoursePilotEntry' '$SRC'"
+check "CoursePilot MIT 许可文本存在" "[ -f '$ROOT/third_party/CoursePilot-LICENSE' ]"
 
-echo
 echo "[3] Manifest"
 check "INTERNET 权限" "grep -q 'android.permission.INTERNET' '$APP/src/main/AndroidManifest.xml'"
 check "悬浮窗权限" "grep -q 'SYSTEM_ALERT_WINDOW' '$APP/src/main/AndroidManifest.xml'"
 check "番茄钟气泡服务" "grep -q 'PomodoroBubbleService' '$APP/src/main/AndroidManifest.xml'"
 check "前台服务权限" "grep -q 'FOREGROUND_SERVICE' '$APP/src/main/AndroidManifest.xml'"
-check "宿主清单声明 com.bililite.app.App" "grep -q 'android:name=\"com.bililite.app.App\"' '$HOST/app/src/main/AndroidManifest.xml'"
-check "CoursePilot MainActivity 不再导出/无 LAUNCHER" "! grep -q 'android.intent.category.LAUNCHER' '$HOST/app/src/main/AndroidManifest.xml'"
 check "启动入口仍是 NeoBiliLite MainActivity" "grep -q 'android.intent.category.LAUNCHER' '$APP/src/main/AndroidManifest.xml'"
 
 echo
@@ -71,17 +67,15 @@ check "我的页 AI 笔记库拦截" "grep -q 'showAiGuestPrompt' '$SRC/ui/Scree
 check "AI 登录提示弹窗存在" "grep -q 'AI 功能需要登录' '$SRC/ui/Main.kt'"
 
 echo
-echo "[5] CoursePilot 接入"
+echo "[5] 学习工作台接入"
 check "底栏「学习」项" "grep -q 'GlassNavItem(\"学习\"' '$SRC/ui/Main.kt'"
-check "点击学习栏拉起 CoursePilot" "grep -q 'CoursePilotEntry.open(ctx)' '$SRC/ui/Main.kt'"
-check "拉起前写桥接文件" "grep -q 'bililite_bridge.json' '$SRC/ui/CoursePilotEntry.kt'"
-check "桥接带上云端 token 与 /v1 地址" "grep -q 'BASE_URL + \"/v1\"' '$SRC/ui/CoursePilotEntry.kt'"
-check "host_bridge 读取桥接文件" "grep -q 'bililite_bridge.json' '$ROOT/coursepilot/course-ai/src-tauri/src/host_bridge.rs'"
-check "host_bridge 注册 NeoBiliLite 云端配置" "grep -q 'bililite-cloud' '$ROOT/coursepilot/course-ai/src-tauri/src/host_bridge.rs'"
-check "网络配置放行本机回环（Tauri 媒体服务）" "grep -q 'tauri.localhost' '$HOST/app/src/main/res/xml/network_security_config.xml'"
-check "B 站明文域名保留" "grep -q 'bilibili.com' '$HOST/app/src/main/res/xml/network_security_config.xml'"
+check "Main 渲染 StudyTabScreen" "grep -q 'StudyTabScreen(' '$SRC/ui/Main.kt'"
+check "AI 走 learn 场景" "grep -q 'const val FEATURE = \"learn\"' '$SRC/study/StudyRepository.kt'"
+check "B 站字幕抓取" "grep -q 'subtitleTracks(' '$SRC/study/StudyRepository.kt'"
+check "FSRS-6 默认参数齐全" "grep -q '0.1542' '$SRC/study/Fsrs6.kt'"
+check "网络配置放行 B 站明文" "grep -q 'bilibili.com' '$APP/src/main/res/xml/network_security_config.xml'"
+check "无 WebView 壳（study 无 WebView）" "! grep -rq 'android.webkit.WebView' '$SRC/study'"
 
-echo
 echo "[6] Kotlin 括号平衡"
 BALANCE=$(python3 - "$SRC" <<'PY'
 import sys, glob

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  BiliLite 网络安全配置(v3.7.3 与内嵌 CoursePilot 合并；宿主 app 模块同名资源为最终生效版本)
-  默认禁止明文 HTTP;仅 B 站官方域名与 CoursePilot 本机回环地址允许明文。
+  BiliLite 网络安全配置(v0.4.17 安全加固)
+  默认禁止明文 HTTP;仅 B 站官方域名(部分 CDN 下发 http 播放地址)允许明文,
+  防止第三方/劫持域名的明文传输。
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
@@ -14,8 +15,5 @@
         <domain includeSubdomains="true">acgvideo.com</domain>
         <domain includeSubdomains="true">bvcache.com</domain>
         <domain includeSubdomains="true">akamaized.net</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="true">tauri.localhost</domain>
     </domain-config>
 </network-security-config>

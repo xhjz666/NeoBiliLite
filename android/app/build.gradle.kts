@@ -1,8 +1,5 @@
-// v3.7.3：NeoBiliLite 主界面改为库模块，随内嵌的 CoursePilot（Tauri）工程一起构建。
-// 构建根工程位于 coursepilot/course-ai/src-tauri/gen/android（由 Tauri CLI 生成），
-// 本模块通过 settings.gradle 的 project(':bililite').projectDir 引入。
 plugins {
-    id("com.android.library")
+    id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
@@ -11,15 +8,31 @@ android {
     namespace = "com.bililite.app"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
-    defaultConfig {
-        minSdk = 24
-        consumerProguardFiles("proguard-rules.pro")
+    defaultConfig { applicationId = "com.bililite.ai"; minSdk = 24; targetSdk = 35
+        versionCode = 52; versionName = "3.7.3" }
+    // v3.6.0: 统一使用项目自带的发布签名（keystore/bililite-ai.p12），
+    // 不再回退 debug 签名；所有 Release APK 签名一致，可直接覆盖升级。
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file("keystore/bililite-ai.p12")
+            storePassword = "8ef59f842865407e9e10aa49b5c6da6f"
+            keyAlias = "bililite-ai"
+            keyPassword = "8ef59f842865407e9e10aa49b5c6da6f"
+            // 兼容更多国产 ROM / 旧安装器：同时写入 JAR(v1)、APK v2、v3 签名块
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
     }
     buildTypes {
+        // v0.4.17 发布加固:release 开启混淆与资源压缩(依赖库自带 consumer rules,无需额外 keep)
         release {
-            // 代码压缩/资源压缩统一由宿主 app 模块（CoursePilot 的 app）控制。
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
         }
+        debug { isDebuggable = true }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

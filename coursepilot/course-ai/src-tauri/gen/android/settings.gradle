@@ -1,6 +1,0 @@
-include ':app'
-// v3.7.3：NeoBiliLite 主界面工程作为库模块并入（源文件仍留在仓库 android/app）。
-include ':bililite'
-project(':bililite').projectDir = file('../../../../../android/app')
-
-apply from: 'tauri.settings.gradle'

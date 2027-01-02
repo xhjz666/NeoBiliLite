@@ -5,15 +5,14 @@ on:
     branches: [ main ]
     paths:
       - 'android/**'
-      - 'coursepilot/**'
       - '.github/workflows/android-apk.yml'
   workflow_dispatch:
 
 jobs:
   build-android:
-    name: Build release APK (NeoBiliLite + embedded CoursePilot)
+    name: Build release APK
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       # 本仓库是 SHA-256 对象格式（extensions.objectFormat=sha256），actions/checkout
       # 直接按提交号 fetch 会报 "couldn't find remote ref"；沿用 ios-ipa.yml 的做法：
@@ -28,65 +27,36 @@ jobs:
           tar -xzf "$RUNNER_TEMP/src.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
           ls -la "$GITHUB_WORKSPACE"
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.34.1
-          run_install: false
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: coursepilot/course-ai/pnpm-lock.yaml
-
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
           cache: gradle
-          cache-dependency-path: |
-            coursepilot/course-ai/src-tauri/gen/android/**/*.gradle*
-            coursepilot/course-ai/src-tauri/gen/android/**/gradle-wrapper.properties
+          cache-dependency-path: android/**/*.gradle*
 
-      - name: Use preinstalled Android SDK / NDK
+      - name: Ensure Android SDK 36
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
-          echo "NDK_HOME=${ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "coursepilot/course-ai/src-tauri -> target"
-          key: coursepilot-android-arm64
-
-      - name: Install frontend dependencies
-        working-directory: coursepilot/course-ai
-        run: pnpm install --frozen-lockfile
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          if [ ! -d "$SDK/platforms/android-36" ] || [ ! -d "$SDK/build-tools/36.0.0" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          fi
 
       - name: Build release APK
-        working-directory: coursepilot/course-ai
-        run: pnpm tauri android build --apk --target aarch64 --ci
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
 
       - name: Collect APK
         shell: bash
         run: |
           set -e
-          apk=$(find coursepilot/course-ai/src-tauri/gen/android/app/build/outputs/apk -name "*release*.apk" ! -name "*unsigned*" | head -n 1)
-          if [[ -z "$apk" ]]; then
-            echo "::error::No signed release APK found"
-            find coursepilot/course-ai/src-tauri/gen/android/app/build/outputs -name "*.apk" || true
-            exit 1
-          fi
+          apk="android/app/build/outputs/apk/release/app-release.apk"
+          test -f "$apk"
           cp "$apk" NeoBiliLite-3.7.3-apk-release.apk
           ls -lh NeoBiliLite-3.7.3-apk-release.apk
           echo "APK_PATH=NeoBiliLite-3.7.3-apk-release.apk" >> "$GITHUB_ENV"

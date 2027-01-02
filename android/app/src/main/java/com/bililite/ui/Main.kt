@@ -738,9 +738,13 @@ private fun BiliAppContent() {
                     3 -> FunZoneScreen(vm, isTablet = wide, onPlay = { video, list ->
                         playing = PlaybackEntry(PlayReq(video, list), funMode = true)
                     })
-                    // v3.7.3：学习分栏 = 内嵌 CoursePilot（独立 Activity 全屏运行，返回即回本页）。
-                    4 -> com.bililite.ui.CoursePilotEntryScreen(
-                        onOpen = { com.bililite.ui.CoursePilotEntry.open(ctx) },
+                    // v3.7.3：学习分栏 = 原生 Compose 学习工作台（课程/笔记/脑图/自测/FSRS-6 复习），
+                    // 与主 App 同一套 UI 与账号体系，不再是 BiliLearn 也不再是 WebView 壳。
+                    4 -> com.bililite.study.StudyTabScreen(
+                        isTablet = wide,
+                        onPlayBili = { video, cid, sec ->
+                            playing = PlaybackEntry(PlayReq(video, listOf(video)), cid, sec)
+                        },
                     )
                     5 -> ProfileScreen(vm, onLoggedOut = {
                         LoginSession.setGuest(ctx, false)
@@ -759,6 +763,7 @@ private fun BiliAppContent() {
                         },
                         onOpenAiNotes = { showAiNotesLibrary = true },
                         onOpenScreenshots = { tab = 1 },
+                        onOpenStudy = { tab = 4 },
                         guestMode = guestMode,
                         // v2.3.6 fix: 原来只设 guestMode=false，但登录页显示条件是 !loggedIn && !guestMode。
                         // 用户在「我的」页点「重新登录/去登录」时 loggedIn 仍是 true，登录页根本不出现——
@@ -795,14 +800,8 @@ private fun BiliAppContent() {
                 PiliGlassNavigationBar(
                     selectedIndex = tab,
                     items = glassNavItems,
-                    // v3.7.3：学习栏不切 tab，直接拉起内嵌的 CoursePilot 学习工作台；返回后仍停在原页面。
-                    onSelect = { idx ->
-                        if (idx == 4) {
-                            if (!com.bililite.ui.CoursePilotEntry.open(ctx)) tab = 4
-                        } else {
-                            tab = idx
-                        }
-                    },
+                    // v3.7.3：学习栏就是普通一级分栏（原生 Compose 页面）。
+                    onSelect = { idx -> tab = idx },
                     modifier = Modifier.fillMaxWidth()
                 )
             }

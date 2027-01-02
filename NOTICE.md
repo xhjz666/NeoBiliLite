@@ -15,7 +15,7 @@ NeoBiliLite 在设计与实现过程中参考、借鉴并移植了以下开源�
 | miuix | compose-miuix-ui · https://github.com/compose-miuix-ui/miuix | Apache-2.0 | 悬浮底栏形态参考（并入 SukiSU-Ultra / PiliGlass 链路） |
 | bdFun | QxTeak · https://github.com/QxTeak/bdFun | GPL-3.0 | 底部 Dock 的拖动/回中交互与设计语言借鉴 |
 | BiliLearn-AI | yxyusage · https://github.com/yxyusage/BiliLearn-AI | MIT | BiliLearn 学习闭环（视频转笔记、自测、笔记库）的设计参考 |
-| CoursePilot | wansui976 · https://github.com/wansui976/CoursePilot | MIT | v3.7.3 起「学习」模块由 CoursePilot 整体内嵌替代原 BiliLearn（Tauri/Rust+React 原版功能，含 FSRS-6 复习、错题本、费曼复述、脑图、导出等）；源码随仓库附带于 `coursepilot/`，完整 MIT 许可文本见 `coursepilot/LICENSE` |
+| CoursePilot | wansui976 · https://github.com/wansui976/CoursePilot | MIT | v3.7.3 起「学习工作台」（`android/.../study/`）为原生 Kotlin 实现，移植/参照其提示词口径（章节/摘要/笔记/脑图/出题）、FSRS-6 排期公式与交互设计；完整 MIT 许可文本见 `third_party/CoursePilot-LICENSE` |
 | liquid-glass-web | Web 玻璃折射演示 | MIT | 玻璃折射/高光边缘的材质表现参考 |
 | Emil Skills | 动效设计参考 | MIT | 弹簧、过渡等动效手感参考 |
 
@@ -26,7 +26,7 @@ NeoBiliLite 在设计与实现过程中参考、借鉴并移植了以下开源�
   为 Apache-2.0，与 GPL-3.0 兼容。
 - bdFun 为 GPL-3.0，本项目未复制其源代码，仅借鉴交互与界面设计，并在协议上保持兼容。
 - BiliLearn-AI 为 MIT，仅在功能与交互设计上参考，未直接复制其代码。
-- CoursePilot 为 MIT，其源码被完整内嵌到本项目中（`coursepilot/` 目录），本节及 `coursepilot/LICENSE`、应用内法律声明均保留其版权与许可声明。
+- CoursePilot 为 MIT，本项目学习工作台参考并移植了其提示词与 FSRS-6 排期公式，保留其版权与许可声明（`third_party/CoursePilot-LICENSE`、应用内法律声明）。
 - 若您再分发本项目，请保留本文件、`LICENSE` 以及上述项目的版权与协议声明。
 - PiliGlass 的完整第三方声明见其仓库 `NOTICE`；本项目移植部分的修改说明见仓库提交历史。
 

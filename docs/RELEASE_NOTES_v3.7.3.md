@@ -1,40 +1,35 @@
-# NeoBiliLite v3.7.3（beta · 仅 Android）
+# NeoBiliLite v3.7.3（beta · Android）
 
-## 本次核心：学习模块整体换新 —— 内嵌 CoursePilot
+## 学习模块整体换新：原生 Compose「学习工作台」重写
 
-原「BiliLearn」模块（笔记生成/自测/脑图那套自研实现）已**整体移除**，
-替换为 [CoursePilot](https://github.com/wansui976/CoursePilot)（MIT 协议）的**完整原版功能**，
-以独立 Activity 内嵌进本 APK，不再是缩水重写版：
+原「BiliLearn」模块已**整套删除**（14 个文件约 4,300 行 + 所有入口/设置/服务引用），
+替换为原生 Compose 实现的「学习工作台」（`com.bililite.study`，直接编进同一 APK，界面与主 App 统一）：
 
-- **导入课程**：本地视频 / B 站在线（含 1080P 登录）/ 网盘 / PDF·Word·EPUB 教材
-- **识别转写**：语音转文稿（SenseVoice / Qwen3-ASR，本机离线）、课件逐页 OCR（MLKit 中文）
-- **整理笔记**：章节、脑图、知识点、练习题；问答带出处（时间戳定位回原视频）
-- **边看边学**：边看边记、暂停出板书、讲给 AI 听、费曼复述、考纲对照
-- **间隔复习**：FSRS-6 排期（上游 fsrs 7.0.0 算法）、错题本、模拟考
-- **导出同步**：Word/docx、Obsidian、Anki 牌组；WebDAV 端到端加密同步
-- **更多**：代码运行器、MCP、局域网分享、备份/恢复、B 站扫码登录、桌面小组件与长按快捷方式
+- **课程导入**：B 站课程（粘贴 BV 号 / 链接 / 分享文案，自动拆多 P 建课）、本地视频（系统选择器导入，内嵌播放器）、粘贴纯文本讲稿（自动补时间戳）
+- **讲稿**：B 站 CC 字幕自动抓取（优先中文，解析为 `[mm:ss] 文本`）；抓不到可手动粘贴 / 编辑
+- **AI 一键生成**：章节（时间区间 + 一句话）、摘要（带时间戳要点）、复习笔记（分节要点 + 速查表）、层级脑图（Markdown 大纲转原生树视图）、自测题（单选 / 多选 / 判断 / 填空 / 改错 / 简答）与记忆卡
+  - 提示词口径沿用 CoursePilot（MIT）的章节 / 摘要 / 笔记 / 脑图 / 出题模板，输出为结构化 JSON
+  - 走 NeoBiliLite 后端 `/api/ai/chat` 的 learn 场景（积分、档位限额、模型选择与 App 其它 AI 完全一致），有登录即用
+- **自测与错题本**：选择题 / 判断题本地精确判分，答错自动进错题本；主观题展示参考答案与解析，可自评并收进错题本；错题本支持一键「已掌握，移除」
+- **FSRS-6 间隔复习**：逐式移植 fsrs 7.0.0 的 FSRS-6 公式与官方默认参数（稳定度 / 难度、遗忘曲线、同日短时记忆、目标保持率 0.9 反推间隔），重来 1 分钟后再来；复习按钮实时预览四个评分的下次间隔
+- **课程浏览**：讲义可一键跳回主播放器播放 B 站视频；本地视频内嵌播放
 
-## 与 NeoBiliLite 生态的打通（更方便）
+## 与 App 其它部分的关系
 
-- **一个应用**：桌面图标仍是 NeoBiliLite；底部「学习」栏一键进入 CoursePilot，返回即回原页面，数据同在应用沙箱。
-- **AI 直连云端配额**：NeoBiliLite 的登录 token 自动同步给 CoursePilot，注册为「NeoBiliLite 云端」内置模型，
-  全部 AI 功能默认走我们的后端计费（积分/档位/5 小时与周限额与 App 内一致），**无需自己填 API Key**。
-  后端新增 OpenAI 兼容网关 `/v1/chat/completions`、`/v1/models`，管理台「功能默认」的 learn 场景即学习模块默认模型。
-- **B 站登录态共享**：已在 NeoBiliLite 登录的 B 站账号自动同步为 CoursePilot 的 cookies.txt，免重复扫码。
-- 当然，CoursePilot 自身的模型设置页仍在：想用自己的 DeepSeek/Kimi/GLM… 随时可以换。
+- 同一个 UI（Compose + 液态玻璃底栏）、同一个账号 / 积分 / 后端，不再有第二套 WebView 界面
+- APK 体积回到 **约 5.2MB**（上一版内嵌方案为 137MB）
+- 学习模块提示词与 FSRS-6 公式来源保留 MIT 署名（`NOTICE.md`、`third_party/CoursePilot-LICENSE`、应用内法律声明）
 
 ## 其它变化
 
-- 移除 BiliLearn 相关 14 个文件（约 4,300 行）与全部引用（播放器菜单「视频总结 · BiliLearn 笔记」、
-  学习笔记库、AI 设置里的 learn 场景模型选择、LearnGenService 等）；播放器「深度笔记（分段学习）」保留。
-- 版本号：versionCode 52 / versionName 3.7.3（Android）。
-- 构建方式变更：NeoBiliLite 主界面改为库模块 `:bililite`，由 CoursePilot 的 Tauri Android 宿主工程统一打包；
-  新增 CI 工作流 `android-apk.yml`（Rust 交叉编译 + Gradle 全在 GitHub Actions 完成）。
-- 许可：CoursePilot 为 MIT，其版权与许可声明保留于 `coursepilot/LICENSE`、`NOTICE.md` 与应用内法律声明。
+- 版本号：versionCode 52 / versionName 3.7.3（Android）
+- 新增单元测试 `StudyCoreTest` 覆盖 FSRS-6 排期、讲稿规整、字幕与题目 JSON 解析（`./gradlew testDebugUnitTest` 已通过）
+- 新增原生 Android CI 工作流 `android-apk.yml`（codeload 拉源码 + Gradle 打包）
+- iOS 维持 v3.7.2 不变（本版未动 iOS）
 
-## 说明与注意
+## 说明
 
-- **iOS 暂未替换**：CoursePilot 的 iOS 版同样是 Tauri 工程，SwiftUI 内嵌需要单独的工程方案，
-  本版 iOS 维持 3.7.2 不变（iOS workflow 未触发）。
-- APK 体积显著增大（内含 Rust 核心 + 离线 ASR/OCR 运行库，约 180MB），换来了全功能离线识别与复习算法。
-- 首次进入「学习」页如遇初始化较慢，属首次建库的正常现象。
+- Android 端已完成本地编译、单元测试与 APK 校验（包名 / 签名 / 入口 / 体积），尚未做真机交互回归；首次使用有 AI 生成的环节需要已登录账号与可用积分。
+- 本版为原生重写第一版：已覆盖「导入 → 讲稿 → 笔记 / 脑图 → 自测 / 错题 → FSRS-6 复习」主闭环；
+  离线本地 ASR、课件 OCR、PDF / EPUB / Word 教材导入、Anki / Obsidian 导出、WebDAV 同步等外围能力
+  会按批次继续补齐（不会用缩水的假功能顶替）。
