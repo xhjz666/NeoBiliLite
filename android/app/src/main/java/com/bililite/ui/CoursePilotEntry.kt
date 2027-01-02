@@ -48,6 +48,7 @@ object CoursePilotEntry {
 
     fun open(context: Context): Boolean {
         return try {
+            writeHostBridge(context)
             val intent = Intent(Intent.ACTION_MAIN).apply {
                 setClassName(context.packageName, ACTIVITY)
                 if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -56,6 +57,40 @@ object CoursePilotEntry {
             true
         } catch (_: Throwable) {
             false
+        }
+    }
+
+    /**
+     * v3.7.3：把 NeoBiliLite 的登录态写到宿主桥接文件（应用数据目录），
+     * 内嵌 CoursePilot 启动时读取：
+     *  - token → 自动注册「NeoBiliLite 云端」模型配置，AI 走我们的后端配额（/v1 OpenAI 兼容网关）；
+     *  - B 站 Cookie → 同步成 CoursePilot 的 bilibili.txt，免再扫码。
+     * 文件在应用私有目录内，不进系统备份（两端 manifest 均 allowBackup=false）。
+     */
+    private fun writeHostBridge(context: Context) {
+        try {
+            val json = org.json.JSONObject()
+            val token = com.bililite.core.BackendApi.token(context)
+            if (token.isNotBlank()) {
+                json.put("token", token)
+                json.put("baseUrl", com.bililite.core.BackendApi.BASE_URL + "/v1")
+                json.put("model", "auto")
+            }
+            val sessdata = com.bililite.core.LoginSession.sessdata(context)
+            val jct = com.bililite.core.LoginSession.biliJct(context)
+            val dede = com.bililite.core.LoginSession.dedeUserId(context)
+            if (sessdata.isNotBlank() && jct.isNotBlank() && dede.isNotBlank()) {
+                json.put("sessdata", sessdata)
+                json.put("biliJct", jct)
+                json.put("dedeUserId", dede)
+            }
+            if (json.length() == 0) {
+                // 没有任何可用登录态：清掉旧桥接文件，避免 CoursePilot 继续用过期 token。
+                java.io.File(context.dataDir, "bililite_bridge.json").delete()
+                return
+            }
+            java.io.File(context.dataDir, "bililite_bridge.json").writeText(json.toString())
+        } catch (_: Throwable) {
         }
     }
 }

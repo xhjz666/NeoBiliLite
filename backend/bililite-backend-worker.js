@@ -807,6 +807,222 @@ function deduct(st, amtMilli, note) {
   return total;
 }
 __name(deduct, "deduct");
+
+// ============================================================================
+// v3.7.3: OpenAI 兼容网关（给内嵌的 CoursePilot 直接用 NeoBiliLite 的 AI 配额）
+//   GET  /v1/models
+//   POST /v1/chat/completions
+// 鉴权：Authorization: Bearer <NeoBiliLite 登录 token>（与 /api/ai/chat 同一套 s:<token>）。
+// 计费：与原生 App 共用积分与档位限额，记账 feature 记为 learn（管理台可单独配默认模型）。
+// 只做协议适配：请求体转成上游标准请求，上游响应（非流式 JSON / 流式 SSE）原样透传。
+// ============================================================================
+function oaiErr(message, status = 400, type = "invalid_request_error") {
+  return new Response(JSON.stringify({ error: { message, type, code: null } }), { status, headers: JSONH });
+}
+__name(oaiErr, "oaiErr");
+
+async function oaiAuth(request) {
+  const raw = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!raw) return null;
+  const s = await kvGet("s:" + raw);
+  return s && s.uid ? { uid: s.uid, token: raw } : null;
+}
+__name(oaiAuth, "oaiAuth");
+
+async function oaiResolveModel(requested) {
+  const want = String(requested || "").trim();
+  const models = [];
+  for (const k of (await kvList("model:")).keys) {
+    const v = await kvGet(k.name);
+    if (v && v.enabled) models.push(v);
+  }
+  if (want) {
+    const hit = models.find((m) => m.id === want || m.name === want || m.modelName === want);
+    if (hit) return hit;
+  }
+  // 未指定或未知模型名（例如 "auto"）：回退到「学习」场景的默认模型链（learn → ask → summary），
+  // 后台随时改默认模型，客户端不需要跟着改配置。
+  for (const f of ["learn", "ask", "summary"]) {
+    const feat = await kvGet("feat:" + f);
+    if (!feat) continue;
+    const m = models.find((x) => x.id === feat.defaultModelId) || await kvGet("model:" + feat.defaultModelId);
+    if (m && m.enabled) return m;
+  }
+  return models[0] || null;
+}
+__name(oaiResolveModel, "oaiResolveModel");
+
+async function oaiPickKey(model) {
+  const keys = [];
+  for (const k of (await kvList("key:")).keys) {
+    const v = await kvGet(k.name);
+    if (v && v.enabled && v.modelId === model.id) keys.push(v);
+  }
+  if (!keys.length) return null;
+  let r = Math.random() * keys.reduce((a, k) => a + (k.weight || 1), 0);
+  let pick = keys[0];
+  for (const k of keys) {
+    r -= k.weight || 1;
+    if (r <= 0) { pick = k; break; }
+  }
+  const ek = await encKeyBytes();
+  if (!ek) throw new Error("\u670D\u52A1\u7AEF\u672A\u914D\u7F6E ENC_KEY");
+  return { pick, apiKey: await decrypt(ek, pick.enc) };
+}
+__name(oaiPickKey, "oaiPickKey");
+
+async function handleOpenAiModels(request) {
+  const auth = await oaiAuth(request);
+  if (!auth) return oaiErr("\u672A\u767B\u5F55\u6216\u767B\u5F55\u5DF2\u8FC7\u671F", 401, "authentication_error");
+  const data = [];
+  for (const k of (await kvList("model:")).keys) {
+    const v = await kvGet(k.name);
+    if (v && v.enabled) data.push({ id: v.id, object: "model", created: 0, owned_by: "bililite", name: v.name || v.id });
+  }
+  return new Response(JSON.stringify({ object: "list", data }), { headers: JSONH });
+}
+__name(handleOpenAiModels, "handleOpenAiModels");
+
+async function oaiBill(uid, st, model, feature, data, estIn) {
+  const u = data.usage || {};
+  const msgFinal = data?.choices?.[0]?.message || {};
+  const outTok = u.completion_tokens || Math.ceil((String(msgFinal.content || "").length + String(msgFinal.reasoning_content || "").length) / 2);
+  const cachedTok = u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens ?? 0;
+  const inTok = Math.max(0, (u.prompt_tokens || estIn) - cachedTok);
+  const raw = inTok / 1e3 + outTok / 1e3 + cachedTok / 5e3;
+  const costMilli = Math.max(10, Math.ceil(raw * (model.multiplier || 1) * 100) * 10);
+  deduct(st, costMilli, "ai:" + feature + ":" + model.name);
+  await kvPut("c:" + uid, st);
+}
+__name(oaiBill, "oaiBill");
+
+async function oaiBillStream(uid, st, model, feature, usage, acc, reasoningAcc, estIn) {
+  const u = usage || {};
+  const outTok = u.completion_tokens || Math.ceil((acc.length + reasoningAcc.length) / 2);
+  const cachedTok = u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens ?? 0;
+  const inTok = Math.max(0, (u.prompt_tokens || estIn) - cachedTok);
+  const cost = Math.max(10, Math.ceil((inTok / 1e3 + outTok / 1e3 + cachedTok / 5e3) * (model.multiplier || 1) * 100) * 10);
+  deduct(st, cost, "ai:" + feature + ":" + model.name);
+  await kvPut("c:" + uid, st);
+}
+__name(oaiBillStream, "oaiBillStream");
+
+async function handleOpenAiChat(request) {
+  const auth = await oaiAuth(request);
+  if (!auth) return oaiErr("\u672A\u767B\u5F55\u6216\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u5728 NeoBiliLite \u4E2D\u91CD\u65B0\u767B\u5F55", 401, "authentication_error");
+  const body = await readJson(request);
+  if (!Array.isArray(body.messages) || !body.messages.length) return oaiErr("messages \u4E0D\u80FD\u4E3A\u7A7A");
+  const model = await oaiResolveModel(body.model);
+  if (!model) return oaiErr("\u8BE5\u529F\u80FD\u6682\u65E0\u53EF\u7528\u6A21\u578B", 503, "service_unavailable");
+  let keyInfo;
+  try { keyInfo = await oaiPickKey(model); } catch (e) { return oaiErr(String(e.message || e), 500, "server_error"); }
+  if (!keyInfo) return oaiErr("\u8BE5\u6A21\u578B\u6682\u65E0\u53EF\u7528 Key", 503, "service_unavailable");
+  const { pick, apiKey } = keyInfo;
+  const feature = "learn";
+  const stream = body.stream === true;
+
+  // 与 /api/ai/chat 完全一致的档位限额检查（5 小时 / 周）
+  const st = await creditState(auth.uid);
+  const prof = await kvGet("user:" + auth.uid) || {};
+  const tier = tierName(prof.tier);
+  const tc = tierConfig(tier);
+  const used5h = spendSince(st, 5 * 3600);
+  const usedWeek = spendSince(st, 7 * 86400);
+  if (used5h >= tc.fiveHour || usedWeek >= tc.week) {
+    const msg = used5h >= tc.fiveHour
+      ? "\u5F53\u524D\u6863\u4F4D\uFF08" + tier + "\uFF095 \u5C0F\u65F6\u989D\u5EA6\u5DF2\u7528\u5B8C\uFF08" + (tc.fiveHour / 1000) + " \u79EF\u5206/\u4E94\u5C0F\u65F6\uFF09\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5"
+      : "\u5F53\u524D\u6863\u4F4D\uFF08" + tier + "\uFF09\u5468\u989D\u5EA6\u5DF2\u7528\u5B8C\uFF08" + (tc.week / 1000) + " \u79EF\u5206/\u5468\uFF09\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5";
+    return oaiErr(msg, 429, "rate_limit_error");
+  }
+
+  // 只透传采样参数；上游 model / messages / stream 由服务端决定，输出上限不允许客户端改写
+  const rawParams = body.params && typeof body.params === "object" && !Array.isArray(body.params) ? body.params : {};
+  const safeParams = {};
+  for (const k of ["temperature", "top_p", "presence_penalty", "frequency_penalty", "seed", "stop", "tools", "tool_choice", "response_format", "reasoning_effort"]) {
+    if (body[k] !== undefined) safeParams[k] = body[k];
+  }
+  for (const k of Object.keys(rawParams)) {
+    if (safeParams[k] === undefined && !["model", "messages", "stream", "stream_options", "max_tokens", "max_completion_tokens"].includes(k)) safeParams[k] = rawParams[k];
+  }
+  delete safeParams.stream; delete safeParams.model; delete safeParams.messages;
+  delete safeParams.max_tokens; delete safeParams.max_completion_tokens;
+
+  const estIn = Math.ceil(JSON.stringify(body.messages).length / 2);
+  const upUrl = model.baseUrl.replace(/\/$/, "") + "/chat/completions";
+  const upHeaders = { "content-type": "application/json", authorization: "Bearer " + apiKey };
+  const mkBody = (extra) => JSON.stringify({ model: model.modelName, messages: body.messages, stream: false, ...safeParams, ...extra });
+
+  if (stream) {
+    let up = await fetch(upUrl, { method: "POST", headers: upHeaders, body: mkBody({ stream: true, stream_options: { include_usage: true } }) });
+    if (!up.ok && (up.status === 400 || up.status === 422)) {
+      up = await fetch(upUrl, { method: "POST", headers: upHeaders, body: mkBody({ stream: true }) });
+    }
+    if (!up.ok) {
+      const t = await up.text().catch(() => "");
+      let msg = String(up.status);
+      try { const j = JSON.parse(t); if (j && j.error && j.error.message) msg = j.error.message; } catch (e) {}
+      const code = (up.status === 401 || up.status === 402 || up.status === 403 || up.status === 429) ? up.status : 502;
+      return oaiErr("\u4E0A\u6E38\u6A21\u578B\u9519\u8BEF: " + msg, code, code === 429 ? "rate_limit_error" : "server_error");
+    }
+    const ct = up.headers.get("content-type") || "";
+    if (!/event-stream/i.test(ct) || !up.body) {
+      const data0 = await up.json().catch(() => ({}));
+      if (data0 && data0.error) return oaiErr("\u4E0A\u6E38\u6A21\u578B\u9519\u8BEF: " + (data0.error.message || JSON.stringify(data0.error)), 502, "server_error");
+      await oaiBill(auth.uid, st, model, feature, data0, estIn);
+      return new Response(JSON.stringify(data0), { headers: JSONH });
+    }
+    const sseDec = new TextDecoder();
+    let acc = "", reasoningAcc = "", tail = "", usage = null;
+    const ts = new TransformStream({
+      transform(chunk, controller) {
+        controller.enqueue(chunk);
+        try {
+          tail += sseDec.decode(chunk, { stream: true });
+          let i;
+          while ((i = tail.indexOf("\n")) >= 0) {
+            const line = tail.slice(0, i).replace(/\r$/, "").trim();
+            tail = tail.slice(i + 1);
+            if (!line.startsWith("data:")) continue;
+            const pl = line.slice(5).trim();
+            if (!pl || pl === "[DONE]") continue;
+            let j;
+            try { j = JSON.parse(pl); } catch (e) { continue; }
+            if (j.usage) usage = j.usage;
+            const dObj = j?.choices?.[0]?.delta;
+            const d = dObj?.content;
+            if (typeof d === "string") acc += d;
+            const rd = dObj?.reasoning_content ?? dObj?.reasoning;
+            if (typeof rd === "string") reasoningAcc += rd;
+          }
+        } catch (e) {}
+      },
+      async flush() {
+        try { await oaiBillStream(auth.uid, st, model, feature, usage, acc, reasoningAcc, estIn); } catch (e) {}
+      }
+    });
+    return new Response(up.body.pipeThrough(ts), {
+      headers: {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache, no-transform",
+        "access-control-allow-origin": "*",
+        "x-accel-buffering": "no"
+      }
+    });
+  }
+
+  const up = await fetch(upUrl, { method: "POST", headers: upHeaders, body: mkBody({}) });
+  const data = await up.json().catch(() => ({}));
+  if (!up.ok) {
+    let msg = String(up.status);
+    if (data && data.error && data.error.message) msg = data.error.message;
+    const code = (up.status === 401 || up.status === 402 || up.status === 403 || up.status === 429) ? up.status : 502;
+    return oaiErr("\u4E0A\u6E38\u6A21\u578B\u9519\u8BEF: " + msg, code, code === 429 ? "rate_limit_error" : "server_error");
+  }
+  await oaiBill(auth.uid, st, model, feature, data, estIn);
+  return new Response(JSON.stringify(data), { headers: JSONH });
+}
+__name(handleOpenAiChat, "handleOpenAiChat");
+
 var worker_default = {
   async fetch(request, env) {
     KV = env.KV;
@@ -815,6 +1031,9 @@ var worker_default = {
     try {
       if (m === "OPTIONS") return new Response(null, { headers: { ...JSONH, "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
       if (p === "/" || p === "/api/health") return ok({ ok: true, name: "bililite-backend", v: 2, ts: nowSec() });
+      // v3.7.3: OpenAI 兼容网关（内嵌 CoursePilot 直接走这里消耗我们的 AI 配额）
+      if (p === "/v1/models" && m === "GET") return handleOpenAiModels(request);
+      if (p === "/v1/chat/completions" && m === "POST") return handleOpenAiChat(request);
       if (p === "/admin") {
         const { ADMIN_PAGE: ADMIN_PAGE2 } = await Promise.resolve().then(() => (init_adminPage(), adminPage_exports));
         return new Response(ADMIN_PAGE2, { headers: { "content-type": "text/html; charset=utf-8" } });

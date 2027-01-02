@@ -14,6 +14,13 @@
 - 修改者：湍
 - 联系邮箱：duanyou88@outlook.com
 
+### 内嵌开源模块
+- 项目名称：CoursePilot（学习工作台：课程导入 / 笔记整理 / FSRS 复习 / 导出同步）
+- 项目仓库：https://github.com/wansui976/CoursePilot
+- 许可协议：MIT License（完整许可文本随源码附带于仓库 coursepilot/LICENSE）
+- 使用方式：v3.7.3 起，原「BiliLearn」模块由 CoursePilot 完整替代内嵌（Tauri 原版功能），
+  并按其 MIT 协议要求保留版权与许可声明。
+
 
 ---
 

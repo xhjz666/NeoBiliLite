@@ -11,6 +11,7 @@ pub mod docx;
 pub mod downloads;
 pub mod error;
 pub mod export;
+pub mod host_bridge;
 pub mod jobs;
 pub mod keep_alive;
 pub mod lan_share;
@@ -387,6 +388,8 @@ pub fn run() {
                 if let Err(error) = crate::net_proxy::load(&db).await {
                     tracing::warn!(%error, "读代理设置失败，按跟随系统处理");
                 }
+                // v3.7.3：读 NeoBiliLite 宿主桥接（云端 AI 配置 + B 站登录态）。失败不影响启动。
+                crate::host_bridge::sync(&handle, &db).await;
                 if let Err(error) = crate::usage_log::prune(&db).await {
                     tracing::warn!(%error, "清理一年前的大模型用量记录失败");
                 }
