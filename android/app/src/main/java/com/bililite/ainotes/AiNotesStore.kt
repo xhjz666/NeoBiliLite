@@ -40,7 +40,7 @@ data class AiModelSettings(
 
 enum class AiRole { USER, ASSISTANT }
 enum class AiMessageKind { SUMMARY, QUESTION, ANSWER }
-enum class AiRequestMode { SUMMARY, ASK, FOLLOW_UP, LEARN }
+enum class AiRequestMode { SUMMARY, ASK, FOLLOW_UP }
 
 data class AiFrame(
     val id: String,

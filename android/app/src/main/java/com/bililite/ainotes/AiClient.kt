@@ -108,8 +108,6 @@ class AiClient(private val store: AiNotesStore) {    suspend fun send(
             AiRequestMode.SUMMARY -> "summary"
             AiRequestMode.ASK -> "ask"
             AiRequestMode.FOLLOW_UP -> "ask"
-            // v3.6.3: BiliLearn 笔记生成是独立场景，可在学习页单独选模型
-            AiRequestMode.LEARN -> "learn"
         }
         if (prompt.length > MAX_PROMPT_CHARS) throw AiNotesException("问题内容过长，请缩短后重试")
         if (subtitleText != null && subtitleText.length > MAX_SUBTITLE_CHARS) throw AiNotesException("字幕内容过长，请缩短后重试")
@@ -438,8 +436,6 @@ class AiClient(private val store: AiNotesStore) {    suspend fun send(
         val summary = past.lastOrNull { it.role == AiRole.ASSISTANT && it.kind == AiMessageKind.SUMMARY }
         val history = when (mode) {
             AiRequestMode.SUMMARY -> emptyList()
-            // v3.6.3: BiliLearn 生成是独立任务，不带历史上下文，避免上一轮内容污染本轮 JSON
-            AiRequestMode.LEARN -> emptyList()
             AiRequestMode.ASK -> listOfNotNull(summary)
             AiRequestMode.FOLLOW_UP -> (listOfNotNull(summary) + recent).distinctBy { it.id }
         }

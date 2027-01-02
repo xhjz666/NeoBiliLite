@@ -172,9 +172,6 @@ fun PlayerScreen(
     var resetZoomTrigger by remember { mutableIntStateOf(0) }
     var toast by remember(bvid) { mutableStateOf("") }
     var aiDialogLaunch by remember(bvid) { mutableStateOf<com.bililite.ainotes.AiNotesLaunch?>(null) }
-    // v3.0.0: BiliLearn 学习页（教材精编笔记 / 自测 / 脑图 / 复盘 / 答疑）
-    var learnOpen by remember(bvid) { mutableStateOf(false) }
-    var learnTranscript by remember(bvid) { mutableStateOf("") }
     val pref = remember(ctx) { ctx.getSharedPreferences("bililite_pref", Context.MODE_PRIVATE) }
     var autoNext by remember { mutableStateOf(pref.getBoolean("auto_next", true)) }
     var panelTab by remember(bvid) { mutableStateOf<PlayerPanelTab?>(null) }
@@ -317,8 +314,6 @@ fun PlayerScreen(
                 onAddScreenshot(rec)
                 rec.albumSaved
             },
-            // v3.0.0: 打开 BiliLearn 学习页
-            onOpenLearn = { transcript -> learnTranscript = transcript; learnOpen = true },
             upMid = upMid,
             funMode = funMode)
     })
@@ -402,17 +397,6 @@ fun PlayerScreen(
                         onSeek = { seekRequest = PageSeek(curCid, it) },
                         inline = true)
                 }
-                if (learnOpen) {
-                    com.bililite.learn.LearnStudyScreen(
-                        bvid = bvid, cid = curCid, title = title,
-                        transcript = learnTranscript,
-                        onSeek = { sec -> if (curCid > 0L) selectPage(curCid, sec * 1000L) },
-                        onClose = { learnOpen = false })
-                }
-                // v3.5.3：BiliLearn 后台生成进度（退出学习页后仍可见）
-                com.bililite.learn.LearnJobBanner(
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 44.dp),
-                )
                 if (toast.isNotEmpty()) {
                     Surface(color = Color(0xE61C1C1E), shape = CircleShape,
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp)) {
@@ -1010,8 +994,6 @@ private fun Player(
     onRetryCid: () -> Unit = {},
     // v2.8.0: 截图。onCapture 在位图抓取成功后回调（外层负责补齐分P信息并落盘入库）。
     onCapture: suspend (android.graphics.Bitmap, Long, Long) -> Boolean = { _, _, _ -> false },
-    // v3.0.0: BiliLearn 学习页。参数为带时间戳的字幕全文。
-    onOpenLearn: (String) -> Unit = {},
     // v3.2.0: 画面弹幕要判断「是不是 UP 主发的」，所以要拿到 UP 的 mid
     upMid: String = "",
     // v3.4.0：娱乐模式下整块 AI 关闭（总结 / 答疑 / 字幕识别都不给）
@@ -1086,8 +1068,6 @@ private fun Player(
     var showControls by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
     var showAiMenu by remember(bvid, cid) { mutableStateOf(false) }
-    // v3.4.0：学习总结的首次提醒（可勾选不再显示）
-    var showLearnNotice by remember(bvid, cid) { mutableStateOf(false) }
     // v2.0 fix: 游客模式禁用全部 AI 功能（AI 问答/总结/字幕）
     val aiGuestBlocked = remember {
         com.bililite.core.LoginSession.isGuest(ctx) && !com.bililite.core.LoginSession.isLoggedIn(ctx)
@@ -2026,37 +2006,6 @@ private fun Player(
         return subtitleCues.isNotEmpty()
     }
 
-    // v3.5.2：一键学习总结（AI 岛 / BiliLearn 统一入口）
-    fun triggerLearnSummary() {
-        if (funMode) { aiHint = "娱乐模式下不提供 AI 功能，切回首页看视频即可使用"; return }
-        exo.pause()
-        aiHint = "正在准备字幕…"
-        aiSummaryJob?.cancel()
-        aiSummaryJob = playerScope.launch {
-            try {
-                if (subtitleCues.isEmpty()) {
-                    aiHint = "无字幕，正在识别语音…"
-                    ensureTranscriptForSummary()
-                }
-                aiHint = ""
-                if (subtitleCues.isEmpty()) {
-                    aiHint = "没有可用字幕，无法生成学习笔记"
-                    return@launch
-                }
-                val transcript = subtitleCues.joinToString("\n") { cue ->
-                    val sec = cue.fromMs.coerceAtLeast(0L) / 1000
-                    val stamp = String.format(java.util.Locale.ROOT, "%02d:%02d:%02d",
-                        sec / 3600, sec / 60 % 60, sec % 60)
-                    "[$stamp] ${cue.text}"
-                }
-                onOpenLearn(transcript)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                aiHint = "学习笔记打开失败：${e.message ?: "未知错误"}"
-            }
-        }
-    }
     // v0.4.4: 全屏屏幕锁定——锁定时固定横屏方向,防止误旋转
     // v2.8.0 fix: 解锁分支原来写的是同一个值（SENSOR_LANDSCAPE），解锁永远不生效；
     // 改回 FULL_USER 才能真正恢复自由旋转。
@@ -2528,8 +2477,7 @@ private fun Player(
                             Icon(Icons.Filled.PhotoCamera, contentDescription = "截图",
                                 tint = Color.White, modifier = Modifier.size(22.dp))
                         }
-                        // v3.4.0：学习总结唯一入口。菜单项与提醒弹窗都调它，避免两条路径分叉。
-                        val startLearnSummary: () -> Unit = { triggerLearnSummary() }
+                        // v3.7.3：BiliLearn 已整体替换为内嵌 CoursePilot（底部「学习」栏进入）。
                         Box {
                             TextButton(onClick = {
                                 // v2.0 fix: 游客点 AI 只给提示，不打开菜单
@@ -2598,14 +2546,6 @@ private fun Player(
                                         }
                                     }
                                 })
-                                // v3.0.0: BiliLearn 学习笔记（教材精编：章节/自测/脑图/复盘/答疑）
-                                DropdownMenuItem(text = { Text("视频总结 · BiliLearn 学习笔记") },
-                                    enabled = aiSummaryJob?.isActive != true, onClick = {
-                                    showAiMenu = false
-                                    // v3.4.0：首次先说明「笔记在 BiliLearn 里，也会抄一份进 LaTeX」。
-                                    if (com.bililite.learn.LearnGate.muted(ctx)) startLearnSummary()
-                                    else showLearnNotice = true
-                                })
                                 // v0.7.1: 总结抽帧档位——准确(4帧)/快速(2帧)
                                 DropdownMenuItem(text = {
                                     Text("总结画质：${if (summaryPrecision == 1) "准确(12帧)" else "快速(4帧)"}")
@@ -2627,16 +2567,6 @@ private fun Player(
                                     showAiMenu = false
                                     generateAiSubtitle()
                                 })
-                            }
-                            if (showLearnNotice) {
-                                com.bililite.learn.LearnSummaryNoticeDialog(
-                                    onDismiss = { showLearnNotice = false },
-                                    onConfirm = { mute ->
-                                        if (mute) com.bililite.learn.LearnGate.setMuted(ctx, true)
-                                        showLearnNotice = false
-                                        startLearnSummary()
-                                    },
-                                )
                             }
                         }
                         Spacer(Modifier.weight(1f))

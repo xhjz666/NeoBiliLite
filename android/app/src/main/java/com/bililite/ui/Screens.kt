@@ -2730,9 +2730,6 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
     var showFavs by rememberSaveable { mutableStateOf(false) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showBookmarks by rememberSaveable { mutableStateOf(false) }
-    // v3.0.0: BiliLearn 学习笔记库 + 从库中打开的笔记
-    var showLearnLibrary by rememberSaveable { mutableStateOf(false) }
-    var openedLearnNote by remember { mutableStateOf<com.bililite.learn.LearnNote?>(null) }
     var showDisclaimer by rememberSaveable { mutableStateOf(false) }
     // v1.2.0 feat: 合集浏览状态提升到 VM，播放返回后能恢复；下次进入合集自动定位上次集
     var showSeasons by rememberSaveable { mutableStateOf(vm.seasonReturnOpen) }
@@ -2872,20 +2869,6 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
     }
     if (showBookmarks) {
         BookmarkListScreen(vm, onBack = { showBookmarks = false }, onPlay = onPlay, onPlayBookmark = onPlayBookmark)
-        return
-    }
-    // v3.0.0: BiliLearn 学习笔记库
-    if (showLearnLibrary) {
-        com.bililite.learn.LearnLibraryScreen(
-            onBack = { showLearnLibrary = false },
-            // 打开笔记时必须退出列表路由，否则列表会一直挡在前面（v3.0.0 修复）
-            onOpenNote = { openedLearnNote = it; showLearnLibrary = false })
-        return
-    }
-    openedLearnNote?.let { note ->
-        com.bililite.learn.LearnNoteViewer(
-            note = note,
-            onBack = { openedLearnNote = null; showLearnLibrary = true })
         return
     }
     if (showSeasons) {
@@ -3286,9 +3269,9 @@ fun ProfileScreen(vm: BiliViewModel, onLoggedOut: () -> Unit = {},
                 "按视频归档 · 点一下回到当时进度 · 可存相册") {
                 onOpenScreenshots()
             },
-            ProfileRow(Icons.Filled.School, Color(0xFFE45C82), "BiliLearn 笔记",
-                "教材精编 · 自测 · 脑图 · 复盘 · 答疑") {
-                if (guestMode) showAiGuestPrompt = true else showLearnLibrary = true
+            ProfileRow(Icons.Filled.School, Color(0xFFE45C82), "CoursePilot 学习",
+                "课程笔记 · 脑图 · 自测 · 间隔复习 · 费曼") {
+                com.bililite.ui.CoursePilotEntry.open(ctx)
             },
             ProfileRow(Icons.Filled.AutoAwesome, Color(0xFFAF52DE), "AI 笔记库", "总结与对话笔记") {
                 // v2.0 fix: 游客模式禁用 AI；登录用户才进入笔记库
@@ -3717,8 +3700,6 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
     var modelConfig by remember { mutableStateOf<com.bililite.core.ModelChoice.Config?>(null) }
     var summaryPick by remember { mutableStateOf(false) }
     var askPick by remember { mutableStateOf(false) }
-    // v3.6.3: BiliLearn 笔记生成是独立场景（learn），可单独选模型
-    var learnPick by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     // v2.4: 自定义 AI 服务（总结/问答走用户自己的 OpenAI 兼容接口）+ 获取模型
     val aiStore = remember { runCatching { com.bililite.ainotes.AiNotesStore(ctx) }.getOrNull() }
@@ -3740,7 +3721,6 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
             modelConfig = cfg
             com.bililite.core.ModelChoice.reconcile(ctx, "summary", cfg)
             com.bililite.core.ModelChoice.reconcile(ctx, "ask", cfg)
-            com.bililite.core.ModelChoice.reconcile(ctx, "learn", cfg)
         } catch (_: Exception) {}
     }
     fun modelEntry(id: String?): Pair<String, String>? {
@@ -3924,20 +3904,14 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
             Column {
                 val rows = listOf(
                     Triple("视频总结", "summary", Icons.Filled.PlayCircle),
-                    Triple("AI 问答", "ask", Icons.Filled.QuestionAnswer),
-                    // v3.6.3: BiliLearn 笔记生成独立场景，不跟总结/问答共用模型
-                    Triple("BiliLearn 笔记", "learn", Icons.Filled.MenuBook)
+                    Triple("AI 问答", "ask", Icons.Filled.QuestionAnswer)
                 )
                 rows.forEachIndexed { idx, (label, feature, icon) ->
                     val sel = com.bililite.core.ModelChoice.selected(ctx, feature)
                     val entry = modelEntry(sel)
                     Row(Modifier.fillMaxWidth().heightIn(min = 58.dp)
                         .teakClickable {
-                            when (feature) {
-                                "summary" -> summaryPick = true
-                                "ask" -> askPick = true
-                                else -> learnPick = true
-                            }
+                            if (feature == "summary") summaryPick = true else askPick = true
                         }
                         .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         // v2.4.1: 选了具体模型就显示它的品牌徽标（ChatGPT / Claude / GLM / 通义…），
@@ -4064,7 +4038,6 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
         TextButton(onClick = {
             com.bililite.core.ModelChoice.save(ctx, "summary", null)
             com.bililite.core.ModelChoice.save(ctx, "ask", null)
-            com.bililite.core.ModelChoice.save(ctx, "learn", null)
             revision++
         }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text("恢复默认模型（跟随后端）", color = C.t2, fontSize = 12.sp)
@@ -4085,14 +4058,6 @@ private fun AiSettingsScreen(onBack: () -> Unit, onOpenBind: () -> Unit = {}) {
             currentId = com.bililite.core.ModelChoice.selected(ctx, "ask"),
             onPick = { id -> com.bililite.core.ModelChoice.save(ctx, "ask", id); revision++; askPick = false },
             onDismiss = { askPick = false }
-        )
-    }
-    if (learnPick) {
-        com.bililite.ainotes.ModelPickerDialog(
-            models = modelConfig?.models,
-            currentId = com.bililite.core.ModelChoice.selected(ctx, "learn"),
-            onPick = { id -> com.bililite.core.ModelChoice.save(ctx, "learn", id); revision++; learnPick = false },
-            onDismiss = { learnPick = false }
         )
     }
     // v2.4: 自定义服务「获取模型」后，复用现成的模型选择弹窗

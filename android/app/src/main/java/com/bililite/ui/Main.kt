@@ -430,18 +430,16 @@ private fun BiliAppContent() {
         )
         return
     }
-    var tab by rememberSaveable { mutableIntStateOf(0) } // 0 首页 1 截图 2 番茄钟 3 娱乐 4 BiliLearn 5 我的
+    var tab by rememberSaveable { mutableIntStateOf(0) } // 0 首页 1 截图 2 番茄钟 3 娱乐 4 学习(CoursePilot) 5 我的
     var showAiNotesLibrary by rememberSaveable { mutableStateOf(false) }
     val aiOpenScope = rememberCoroutineScope()
-    // v3.4.0：BiliLearn 学习页打开时把底栏收起来，笔记占满整屏。
-    var learnActive by rememberSaveable { mutableStateOf(false) }
     val glassNavItems = listOf(
         GlassNavItem("首页", Icons.Filled.Home),
         GlassNavItem("截图", Icons.Filled.PhotoCamera),
         GlassNavItem("番茄钟", Icons.Filled.Timer),
         GlassNavItem("娱乐", Icons.Filled.SportsEsports),
-        // v3.4.0：BiliLearn 升为一级分栏——选课、笔记、自测、脑图、答疑都在这一栏里。
-        GlassNavItem("BiliLearn", Icons.Filled.School),
+        // v3.7.3：BiliLearn 已整体替换为内嵌的 CoursePilot，点这一栏直接拉起学习工作台。
+        GlassNavItem("学习", Icons.Filled.School),
         GlassNavItem("我的", Icons.Filled.Person)
     )
     // v3.5.2: Agent 找课页已移除，AI 岛改为「总结当前视频」
@@ -740,15 +738,9 @@ private fun BiliAppContent() {
                     3 -> FunZoneScreen(vm, isTablet = wide, onPlay = { video, list ->
                         playing = PlaybackEntry(PlayReq(video, list), funMode = true)
                     })
-                    // v3.4.0：BiliLearn 一级分栏——选课、历史、笔记、自测都从这里进。
-                    4 -> com.bililite.learn.BiliLearnTabScreen(
-                        vm = vm,
-                        isTablet = wide,
-                        guestMode = guestMode,
-                        onPlayAt = { video, sec ->
-                            playing = PlaybackEntry(PlayReq(video, listOf(video)), video.cid, sec)
-                        },
-                        onLearnActive = { learnActive = it },
+                    // v3.7.3：学习分栏 = 内嵌 CoursePilot（独立 Activity 全屏运行，返回即回本页）。
+                    4 -> com.bililite.ui.CoursePilotEntryScreen(
+                        onOpen = { com.bililite.ui.CoursePilotEntry.open(ctx) },
                     )
                     5 -> ProfileScreen(vm, onLoggedOut = {
                         LoginSession.setGuest(ctx, false)
@@ -792,29 +784,27 @@ private fun BiliAppContent() {
         Modifier.fillMaxSize(),
         active = com.bililite.core.BiliTheme.liquidGlass,
         overlay = {
-            // v3.5.3：BiliLearn 后台生成进度（离开学习页也持续显示）
-            if (!learnActive) {
-                com.bililite.learn.LearnJobBanner(
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 108.dp),
-                    onClick = { tab = 4 },
-                )
-            }
             // v3.2.0：手机与平板共用同一个浮动 Dock。平板居中限宽成岛，手机贴底满宽。
             // 长按可拖动（沿底边平移 + 向上抬起），双击回中；玻璃开关只决定材质，形状和手势一致。
-            if (!learnActive) {
-                DraggableDockHost(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .then(if (isTablet) Modifier.widthIn(max = 560.dp) else Modifier),
-                ) {
-                    // v3.4.0：底栏换成 PiliGlass 同款——真采样玻璃 + 跟手透镜 + 橡胶拉伸。
-                    PiliGlassNavigationBar(
-                        selectedIndex = tab,
-                        items = glassNavItems,
-                        onSelect = { tab = it },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+            DraggableDockHost(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .then(if (isTablet) Modifier.widthIn(max = 560.dp) else Modifier),
+            ) {
+                // v3.4.0：底栏换成 PiliGlass 同款——真采样玻璃 + 跟手透镜 + 橡胶拉伸。
+                PiliGlassNavigationBar(
+                    selectedIndex = tab,
+                    items = glassNavItems,
+                    // v3.7.3：学习栏不切 tab，直接拉起内嵌的 CoursePilot 学习工作台；返回后仍停在原页面。
+                    onSelect = { idx ->
+                        if (idx == 4) {
+                            if (!com.bililite.ui.CoursePilotEntry.open(ctx)) tab = 4
+                        } else {
+                            tab = idx
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     ) {

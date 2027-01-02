@@ -1,0 +1,169 @@
+/* 次级视图统一头部（ViewHeader）。 */
+
+/* ===== 次级视图统一头部（ViewHeader 组件）=====
+   Apple 式字阶层级：20px semibold 收紧字距 + 13px muted 描述，纯字无图标锁扣。
+   取代此前各视图手搓的 text-lg/text-2xl 混杂头部；分隔线降到 faint 档，
+   内容区的层级靠字阶和留白而不是粗线。 */
+.ca-view-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 28px 15px;
+  border-bottom: 1px solid var(--border-faint);
+  background: transparent;
+  flex: none;
+}
+
+/* 一级入口（学习面板、处理队列、设置）：与课程库顶栏同一副长相——28px 大标题直接坐在
+   页面底色上，没有白色横条和分隔线，内边距也对齐 .ca-topbar。此前这三页用的是次级
+   头部（白条 + 20px），和同为侧栏一级入口的课程库并排切换时像两个应用。 */
+.ca-view-header[data-level="root"] {
+  align-items: flex-end;
+  padding: 44px 34px 20px;
+  border-bottom-color: transparent;
+  background: transparent;
+}
+
+.ca-view-header[data-level="root"] .ca-view-title {
+  font-size: var(--fs-2xl);
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+/* 桌面侧栏布局下，一级入口不显示返回箭头：左边的侧栏一直在，这三页本身就是侧栏里的
+   一级项，没有「上一级」可回；留着箭头反而把标题顶离左缘，和课程库的标题对不齐。
+   窄屏叠放布局没有常驻侧栏，箭头照常显示。只是不显示，按钮和它的行为都还在。 */
+.ca-app[data-shell="sidebar"] .ca-view-header[data-level="root"] > .ca-icon-btn {
+  display: none;
+}
+
+.ca-view-header-text {
+  /* 基准 0：窄屏换行模式下标题区自己收缩、描述折行，操作按钮留在同一行；
+     只有操作区本身放不下时才会被挤到第二行。 */
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.ca-view-title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  line-height: var(--lh-xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-1);
+}
+
+.ca-view-desc {
+  margin: 3px 0 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-3);
+  /* 手机上折成两行时两行差不多长，不在一个词中间只甩下几个字。 */
+  text-wrap: balance;
+}
+
+.ca-view-header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.ca-app[data-bucket="compact"] .ca-view-header,
+.ca-app[data-bucket="medium"] .ca-view-header {
+  flex-wrap: wrap;
+  padding: 12px 16px;
+}
+
+/* 窄屏一级入口也保留 28px 大标题：这三个页面和手机课程库首页（同为底部 Tab 的根）
+   并排切换，标题忽然缩到 20px 会像进了下一级。次级视图（带返回箭头的内容页）仍是 20px，
+   两者靠字号就能分出层级。 */
+.ca-app[data-bucket="compact"] .ca-view-header[data-level="root"] .ca-view-title,
+.ca-app[data-bucket="medium"] .ca-view-header[data-level="root"] .ca-view-title {
+  font-size: var(--fs-2xl);
+  line-height: 1.15;
+}
+
+/* 内容限宽居中的一级页（学习面板、处理队列，内容区 max-w-3xl = 768px）：标题和右侧操作
+   也收进同一列，跟课程库首页一样标题与内容左缘对齐；不然大屏上标题贴在最左、
+   内容在中间、按钮在最右，一页里三条对齐线。窄窗口回落到原来的 34px 内边距。 */
+.ca-view-header--column[data-level="root"] {
+  --column-gutter: max(34px, calc((100% - 768px) / 2));
+  padding-left: var(--column-gutter);
+  padding-right: var(--column-gutter);
+}
+
+/* 它下面的滚动区：左右内边距和页头一样（桌面 34，手机、平板 16），窄窗口里标题和内容才在一条线上。 */
+.ca-column-body {
+  padding: 24px 34px;
+}
+
+.ca-app[data-bucket="compact"] .ca-column-body,
+.ca-app[data-bucket="medium"] .ca-column-body {
+  padding: 20px 16px;
+}
+
+/* 标题上方的面包屑：整页叠在视频会话上时「‹ 课程 / 视频」，点了回到那个视频。
+   设计系统 ViewHeader 的 breadcrumb：13px 无衬线 text-faint，可点的部分 text-muted。 */
+.ca-view-crumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 0 6px -4px;
+  padding: 2px 4px;
+  border-radius: var(--r-xs, 4px);
+  font-family: var(--font-app);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  color: var(--text-faint);
+  transition: color 0.12s var(--ease), background-color 0.12s var(--ease);
+}
+.ca-view-crumb:hover {
+  color: var(--text-muted);
+  background: var(--surface-card-hover);
+}
+.ca-view-crumb:hover .ca-view-crumb-video {
+  color: var(--text-strong);
+}
+.ca-view-crumb:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.ca-view-crumb-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.ca-view-crumb-course {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40%;
+}
+.ca-view-crumb-sep {
+  flex: none;
+}
+.ca-view-crumb-video {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+/* 触屏：外观不变，点按区往上下扩到 32px 以上。 */
+@media (any-pointer: coarse) {
+  .ca-view-crumb {
+    position: relative;
+  }
+  .ca-view-crumb::after {
+    content: "";
+    position: absolute;
+    inset: -8px -4px;
+  }
+}

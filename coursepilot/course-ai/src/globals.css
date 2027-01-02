@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+/* 样式按原先的先后顺序拆到 styles/ 下：导入顺序即层叠顺序，调整前先确认没有依赖它的覆盖。 */
+@import "./styles/tokens.css";
+@import "./styles/base.css";
+@import "./styles/app-theme.css";
+@import "./styles/shell.css";
+@import "./styles/topbar.css";
+@import "./styles/library.css";
+@import "./styles/workbench.css";
+@import "./styles/responsive.css";
+@import "./styles/motion.css";
+@import "./styles/view-header.css";
+@import "./styles/utilities.css";
+@import "./styles/notes-editor.css";
+@import "./styles/code-run.css";
+@import "./styles/code-editor.css";
+@import "./styles/bottom-tab.css";
+@import "./styles/interaction.css";
+@import "./styles/tour.css";
+@import "./styles/density.css";
+@import "./styles/design.css";

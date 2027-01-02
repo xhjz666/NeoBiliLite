@@ -1,0 +1,144 @@
+/* 全局基础：滚动条、键盘焦点环、表单控件聚焦态。 */
+
+/* 细一点、跟随主题的滚动条。 */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: var(--r-pill);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: padding-box;
+}
+
+/* 更细的滚动条（如播放列表清单：整块横向滑动看长标题）。 */
+.ca-thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+/* 键盘聚焦才显示的统一焦点环（无障碍）。 */
+:focus-visible {
+  --tw-ring-color: var(--focus-ring) !important;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 本来没有圆角的元素，焦点环给个小圆角。放进 base 层：元素自己的圆角（Tailwind 的
+   rounded-*、组件类）一律压过它。不分层时它压过所有 rounded-*，开关一聚焦从圆的变成
+   方的，设置里的输入框一点进去圆角就从 8px 变 4px。 */
+@layer base {
+  :focus-visible {
+    border-radius: var(--r-sm);
+  }
+}
+
+/* 表单控件统一聚焦态：柔和主色描边 + 细 ring,替代各处不一致的 focus 写法;
+   也兜底那些只写了 outline-none、本来键盘聚焦时看不到焦点的输入框(a11y)。
+   优先于上面的通用焦点环（同样未分层但选择器更贴合 input）。 */
+/* 对话框打开时的「起点」：只是把焦点放进对话框（tabIndex=-1，Tab 走不到它），不画框。 */
+.ca-focus-start:focus-visible {
+  outline: none;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 28%, transparent);
+}
+
+/* 菜单项的焦点用整行底色表示（和系统菜单一样），不画描边。菜单一打开就把焦点放在第一项上，
+   从笔记编辑器（可编辑区一直算键盘焦点）点开时第一项也会命中 :focus-visible，
+   描边就成了触屏上凭空出现的一个蓝框。 */
+.ca-menu-item:focus-visible {
+  outline: none;
+  background: var(--bg-sunken);
+}
+
+/* 提问输入框、带图标的搜索框：聚焦画在外层，内层 input 不再叠一圈。 */
+.ca-ask-input:focus-visible,
+.ca-inner-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* 带图标的搜索框：边框在外层，聚焦时外层画和普通输入框一样的蓝边、蓝晕。 */
+.ca-input-shell:focus-within {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 28%, transparent);
+}
+
+/* 深色主题里输入框、按钮的描边整体抬亮（见 app-theme.css），外层不是控件，跟着一起抬。 */
+[data-theme="dark"] .ca-input-shell {
+  --border-subtle: var(--border-control);
+}
+
+/* 提问框（助手、课程问答、片段问答、讲给同学听）：面板一打开就聚焦，套一圈蓝太跳，只把边加深一档。
+   里面还有附图、模型这些按钮，它们自己有焦点环，所以只认光标进了输入框。 */
+.ca-ask-shell:has(.ca-ask-input:focus) {
+  border-color: var(--border-strong);
+}
+
+/* 占位字比框长时用省略号收尾，不从半个字中间切断。 */
+@layer base {
+  input:placeholder-shown {
+    text-overflow: ellipsis;
+  }
+}
+
+/* 原生勾选框：全应用一种大小、勾上都是主题色，各处不再自己写。 */
+@layer base {
+  input[type="checkbox"] {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  input[type="checkbox"]:disabled {
+    cursor: not-allowed;
+  }
+}
+
+/* 横着滑、放不下的一排（lib/edgeFade）：还有内容的那一边淡出去。 */
+[data-fade="end"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+[data-fade="start"] {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+}
+[data-fade="both"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+
+/* 数字输入框去掉原生步进箭头：WebKit（macOS / iOS）里是一对系统旧式小箭头，与应用的输入框
+   不搭。仍可直接输入，键盘上下键照常增减。放在 base 层，调用方的工具类可以覆盖。 */
+@layer base {
+  input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}

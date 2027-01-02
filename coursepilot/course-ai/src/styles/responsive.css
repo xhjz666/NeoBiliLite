@@ -1,0 +1,592 @@
+/* 窄屏响应式（compact / medium）、触控尺寸，以及文稿滚动与时间戳显隐。 */
+
+/* ===== 窄屏（compact 手机竖 + medium 手机横/小平板）响应式 ===== */
+
+/* compact（竖屏）是上下堆叠，没有左右两栏可拖，隐藏左右分隔条；medium 横屏并排则保留。
+   上下分隔条（拖视频高度）照常显示。 */
+.ca-app[data-bucket="compact"] .ca-resizer:not(.ca-resizer-row) {
+  display: none;
+}
+
+/* ---- compact（手机竖屏）：视频钉顶（标题 + 16:9），资料面板填满余下高度独立滚动 ---- */
+.ca-app[data-bucket="compact"] .ca-wb {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ca-app[data-bucket="compact"] .ca-wb-head {
+  padding: 14px 16px 0;
+}
+
+.ca-app[data-bucket="compact"] .ca-player-col {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--line);
+  overflow: visible;
+}
+
+.ca-app[data-bucket="compact"] .ca-panel-col {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ca-app[data-bucket="compact"] .ca-stage-wrap {
+  display: block;
+  padding: 0;
+}
+
+.ca-app[data-bucket="compact"] .ca-stage {
+  aspect-ratio: 16 / 9;
+}
+
+/* ---- medium 竖屏（iPad Air 11" 竖屏等）：上下堆叠 ---- */
+.ca-app[data-bucket="medium"] .ca-wb {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ca-app[data-bucket="medium"] .ca-player-col {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--line);
+  overflow: visible;
+}
+
+.ca-app[data-bucket="medium"] .ca-panel-col {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ca-app[data-bucket="medium"] .ca-stage-wrap {
+  display: block;
+  padding: 0;
+}
+
+.ca-app[data-bucket="medium"] .ca-stage {
+  aspect-ratio: 16 / 9;
+}
+
+/* ---- medium 横屏（手机横屏 / 小平板横屏）：左右并排 ---- */
+@media (orientation: landscape) {
+  .ca-app[data-bucket="medium"] .ca-wb {
+    flex-direction: row;
+  }
+
+  .ca-app[data-bucket="medium"] .ca-player-col {
+    flex: 1 1 0;
+    min-height: 0;
+    border-bottom: none;
+    overflow: hidden;
+  }
+
+  .ca-app[data-bucket="medium"] .ca-panel-col {
+    /* 默认 min(46%, 460px)；拖动后用 --study-panel-width，并夹在 [280px, 60%] 防止挤没视频。 */
+    flex: 0 0 clamp(280px, var(--study-panel-width, min(46%, 460px)), 60%);
+    min-height: 0;
+    border-left: 1px solid var(--line);
+  }
+
+  .ca-app[data-bucket="medium"] .ca-stage-wrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    padding: 0;
+  }
+
+  .ca-app[data-bucket="medium"] .ca-stage {
+    aspect-ratio: auto;
+  }
+
+  /* 这里视频和面板左右并排（按 medium 档排），没有上下可拖，也不截画面高度。 */
+  .ca-app[data-bucket="medium"] .ca-resizer-row {
+    display: none;
+  }
+
+  .ca-app[data-bucket="medium"] .ca-wb[data-layout] .ca-stage {
+    max-height: none;
+  }
+}
+
+/* ---- 共享紧凑 chrome（compact + medium）：顶栏 / 滚动区 / 抽屉 / 标题 / 网格 / 列表 / 触控 ---- */
+.ca-app[data-bucket="compact"] .ca-topbar,
+.ca-app[data-bucket="medium"] .ca-topbar {
+  padding: 18px 16px 14px;
+}
+
+.ca-app[data-bucket="compact"] .ca-scroll,
+.ca-app[data-bucket="medium"] .ca-scroll {
+  padding: 12px 16px 34px;
+}
+
+
+.ca-app[data-bucket="compact"] .tb-titles .sub,
+.ca-app[data-bucket="medium"] .tb-titles .sub {
+  white-space: normal;
+}
+
+.ca-app[data-bucket="compact"] .tb-titles h1,
+.ca-app[data-bucket="medium"] .tb-titles h1 {
+  font-size: var(--fs-xl);
+}
+
+.ca-app[data-bucket="compact"] .tb-actions,
+.ca-app[data-bucket="medium"] .tb-actions {
+  width: 100%;
+  margin-left: 0;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.ca-app[data-bucket="compact"] .ca-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ca-app[data-bucket="medium"] .ca-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ca-app[data-bucket="compact"] .hamb,
+.ca-app[data-bucket="medium"] .hamb {
+  width: 44px;
+  height: 44px;
+}
+
+/* 表头跟着行走同一套两列（时长那列收起了），「进度」靠右，和下面的数字对齐。 */
+.ca-app[data-bucket="compact"] :is(.ca-row .row-button, .ca-list-head),
+.ca-app[data-bucket="medium"] :is(.ca-row .row-button, .ca-list-head) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* 手机上一行只有三百多像素：行首不缩进（缩略图和上面的搜索框对齐），行尾只留「⋯」那一格。 */
+.ca-app[data-bucket="compact"] .ca-list-head {
+  gap: 12px;
+  padding: 0 34px 10px 0;
+}
+
+.ca-app[data-bucket="compact"] .ca-row .row-button {
+  gap: 12px;
+  padding: 12px 34px 12px 0;
+}
+
+.ca-app[data-bucket="compact"] .ca-row .row-main {
+  gap: 12px;
+}
+
+.ca-app[data-bucket="compact"] .ca-row .ca-card-more {
+  right: -8px;
+}
+
+.ca-app[data-bucket="compact"] .ca-row .ca-select-mark {
+  right: 4px;
+}
+
+.ca-app[data-bucket="compact"] .ca-row > .ca-rename {
+  inset: 0 0 0 84px;
+}
+
+/* 名字还是放不下时：放两行（两行正好是缩略图的高，行不变高），长讲名分得出是哪一讲。 */
+.ca-app[data-bucket="compact"] .ca-row .t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 22px;
+  white-space: normal;
+  /* 第一行写满再折，又不留一个字挂在第二行；两行硬拉成一样长常把词从中间断开。 */
+  text-wrap: pretty;
+}
+
+.ca-app[data-bucket="compact"] .ca-list-head .h-dur,
+.ca-app[data-bucket="compact"] .ca-row .c-dur,
+.ca-app[data-bucket="medium"] .ca-list-head .h-dur,
+.ca-app[data-bucket="medium"] .ca-row .c-dur {
+  display: none;
+}
+
+.course-video-progress,
+.course-video-volume {
+  --progress-percent: 0%;
+  --video-control-color: var(--video-accent);
+  --video-track: color-mix(in srgb, var(--on-stage) 22%, transparent);
+  appearance: none;
+  cursor: pointer;
+  border-radius: var(--r-pill);
+  background: linear-gradient(
+    to right,
+    var(--video-control-color) 0 var(--progress-percent),
+    var(--video-track) var(--progress-percent) 100%
+  );
+}
+
+.course-video-progress {
+  height: 5px;
+}
+
+.course-video-volume {
+  height: 4px;
+}
+
+.course-video-progress::-webkit-slider-runnable-track,
+.course-video-volume::-webkit-slider-runnable-track {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: transparent;
+}
+
+.course-video-progress::-webkit-slider-thumb,
+.course-video-volume::-webkit-slider-thumb {
+  appearance: none;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--video-control-color);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--video-control-color) 22%, transparent);
+}
+
+.course-video-progress::-webkit-slider-thumb {
+  width: 0;
+  height: 0;
+  opacity: 0;
+}
+
+.course-video-progress:hover::-webkit-slider-thumb,
+.course-video-progress:focus-visible::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -3.5px;
+  opacity: 1;
+}
+
+.course-video-volume::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+}
+
+.course-video-progress::-moz-range-track,
+.course-video-volume::-moz-range-track {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: transparent;
+}
+
+.course-video-progress::-moz-range-thumb,
+.course-video-volume::-moz-range-thumb {
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--video-control-color);
+}
+
+.course-video-progress::-moz-range-thumb {
+  width: 0;
+  height: 0;
+}
+
+.course-video-progress:hover::-moz-range-thumb,
+.course-video-progress:focus-visible::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+}
+
+.course-video-volume::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+}
+
+/* 触控设备或移动宽度：控制栏走紧凑高度，命中区放宽到 44px；
+   进度条拇指常显、轨道略加高，便于拇指拖动（默认拇指靠 hover/focus 才出现，触屏摸不到）。 */
+@media (pointer: coarse), (any-pointer: coarse), (max-width: 767px) {
+  /* 页签跟着 .ca-touch-44 长到 44px，页签带按这个数把它沉到底边。 */
+  .ca-study-tabs-band {
+    --study-tab-h: 44px;
+  }
+
+  .ca-player-controls button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .course-video-progress {
+    height: 8px;
+  }
+
+  .course-video-progress::-webkit-slider-thumb {
+    width: 16px;
+    height: 16px;
+    margin-top: -2px;
+    opacity: 1;
+  }
+
+  .course-video-progress::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* 播放进度的拖动圆点：触屏没有 hover，常显并略放大，拇指才找得到。 */
+  .ca-progress-thumb {
+    width: 14px;
+    height: 14px;
+    --tw-scale-x: 1;
+    --tw-scale-y: 1;
+    scale: 1;
+  }
+
+  /* 触控命中区兜底:桌面保持紧凑视觉尺寸,触屏上撑到 44×44(图标仍居中)。
+     仅用于四周有留白、放大不会与邻键重叠的小按钮。 */
+  /* 侧栏的行与小图标按钮：桌面上紧凑（34 / 28px），触屏撑到 44px。 */
+  .ca-side-item,
+  .ca-nav-item,
+  .ca-nav-button {
+    min-height: 44px;
+  }
+
+  .ca-side .ca-side-mini {
+    width: 44px;
+    height: 44px;
+  }
+
+  .ca-touch-44 {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* 视频卡封面上的「⋯」：触屏常显，撑到 44px 的话每张卡上都压着一个大黑圆。
+     看上去仍是 28px 的小圆钮，点按区域靠伪元素向外扩到 44px。 */
+  .ca-card .ca-card-more {
+    min-width: 28px;
+    min-height: 28px;
+    width: 28px;
+    height: 28px;
+  }
+
+  .ca-card .ca-card-more::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+
+  /* 设置里的「ⓘ」、引导气泡的关闭、进度条上的弹幕高峰点：看上去还是小的，
+     点按区域用伪元素向外扩，手指点得准（四周都有留白，扩出去不碰邻键）。 */
+  /* 侧栏文件夹树的展开箭头（18×24 的槽，紧挨着课程名）：只往外扩到 28×32，
+     多扩会吃掉课程名开头、点课程名变成了展开。 */
+  button.ca-nav-disclosure {
+    position: relative;
+  }
+
+  button.ca-nav-disclosure::after {
+    content: "";
+    position: absolute;
+    inset: -4px -5px;
+  }
+
+  /* .ca-hit-expand 用在本身已绝对定位的元素上，不能在这里改成 relative。 */
+  .ca-hint-button,
+  .ca-tour-close {
+    position: relative;
+  }
+
+  .ca-hint-button::after,
+  .ca-tour-close::after,
+  .ca-hit-expand::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+
+  /* 笔记里的待办勾选框：浏览器默认 13～15px，手指很难点中。放大到 18px，外面的 label
+     再往外扩一圈当点按区。 */
+  .tiptap-notes ul[data-type="taskList"] li > label {
+    position: relative;
+  }
+
+  .tiptap-notes ul[data-type="taskList"] li > label::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+
+  .tiptap-notes ul[data-type="taskList"] input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* 学习工作台里的小图标按钮：触屏下再放大一档，避免只点到图标边缘。 */
+  .ca-workbench-touch {
+    min-width: 48px;
+    min-height: 48px;
+  }
+
+  /* 文稿行的纠错按钮桌面上悬停才出现；触屏没有 hover，只在当前句（点过、显示成强调色的那行）
+     上露出来——每行都挂一支铅笔太乱。其余行连点都点不到，免得点句子跳转时误点进编辑。 */
+  .ca-transcript-edit {
+    pointer-events: none;
+  }
+
+  [data-active] > .ca-transcript-edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* 露出来之后它会压在折行文字的行尾上：只给当前句的正文让出按钮那一列。 */
+  [data-active] > .ca-transcript-text {
+    padding-right: 44px;
+  }
+
+  /* iOS 会在聚焦 font-size<16px 的输入框时自动放大整页(聚焦后页面跳动、失焦不复原)。
+     触屏上把表单控件统一撑到 16px，从根上避免聚焦缩放。桌面(fine pointer)不受影响。 */
+  input,
+  textarea,
+  select,
+  /* 这三个类在 design.css(在本文件之后引入)里自己设了更小的字号，会把上面那条压掉；
+     带上元素名多一级优先级，才能盖过去。 */
+  input.ca-find-input,
+  textarea.ca-notes-source,
+  textarea.ca-math-editor-source {
+    font-size: 16px;
+  }
+}
+
+/* 很窄的手机（折叠屏外屏 344、320）上文稿工具条一行差十来像素，导出按钮贴到屏幕边：
+   图标钮横向收一点，高度照旧 44。 */
+@container (max-width: 356px) {
+  .ca-transcript-tools {
+    gap: 0;
+  }
+  .ca-transcript-tools > .ca-touch-44,
+  .ca-transcript-tools > * > .ca-touch-44:not(.inline-flex) {
+    min-width: 34px;
+  }
+}
+
+/* 一排放不下时横向收到 40px（画中画、「纯听课」各多一颗），时间才写得全。用鼠标的本来就更窄，不动。 */
+@media (pointer: coarse), (any-pointer: coarse), (max-width: 767px) {
+  .ca-player-controls[data-tight] button {
+    min-width: 40px;
+  }
+}
+.ca-player-controls[data-controls-layout="compact"] .ca-player-controls-time {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 文稿原生滚动（无 JS 虚拟列表的量高回改，故不抽搐）。content-visibility 按「块」
+   （每块约 30 行，见 TranscriptPanel 的 CHUNK_SIZE）而非按行：
+   - 性能：滚动时浏览器只需跟踪几十个块边界（而非上千个行边界），簿记开销小得多；
+   - 快滑不空白：块一进入渲染距离就整块（约一屏半）一次性画好，等于自带大幅预渲染。
+   contain-intrinsic-size 给屏外块预留近似高度（auto=记住上次实测），使滚动条稳定。 */
+.ca-transcript-chunk {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1200px;
+}
+
+/* 笔记 / 提问的时间戳开关：根节点挂 data-hide-timestamps 时，纯 CSS 收起所有
+   ▶ 时间戳片，tiptap 与问答都不必重渲染（见 stores/timestampPrefs.ts）。 */
+[data-hide-timestamps] .ca-ts-chip {
+  display: none;
+}
+
+/* 多个连续时间点是段落来源，不再作为一排高亮标签抢正文注意力。 */
+.tiptap-notes p:has(> .ca-ts-source-chip) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+  color: var(--text-faint);
+  font-size: 0.6875rem;
+}
+
+.tiptap-notes p:has(> .ca-ts-source-chip) .ca-ts-source-chip:hover {
+  background: var(--surface-card-hover);
+  color: var(--text-strong);
+}
+
+[data-hide-timestamps] .ca-ts-source-row,
+[data-hide-timestamps] .tiptap-notes p:has(> .ca-ts-source-chip) {
+  display: none;
+}
+
+/* 横屏手机（高 390–430）里助手抽屉的可视高度只剩一百多像素：空状态原先上下居中，
+   标题会被输入框拦腰截断、示例问题整段滚出视野。矮视口改成从顶部顺排，并收掉大图标，
+   让「正在看哪个视频」和下面几个示例问题都露得出来。 */
+@media (max-height: 520px) {
+  .ca-assistant-empty .ca-assistant-empty-hero {
+    flex: none;
+    padding-top: 0.25rem;
+    padding-bottom: 0.5rem;
+  }
+
+  .ca-assistant-empty .ca-assistant-empty-hero > svg {
+    display: none;
+  }
+}
+
+/* 学习热力图在触屏上：方块 20px、间距 8px，每格向外扩 4px 当点按区，正好 28px 见方、
+   和相邻格不重叠（桌面上仍是 12px 的小方块）。列数由 Dashboard 按同样的尺寸算。 */
+@media (pointer: coarse), (any-pointer: coarse) {
+  .ca-heat-grid,
+  .ca-heat-col {
+    gap: 8px;
+  }
+
+  .ca-heat-cell {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--r-xs);
+  }
+
+  button.ca-heat-cell::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
+}
+
+/* Android multi-window and foldables: size cards by the remaining pane, not device width. */
+.ca-app[data-android] .ca-course-grid,
+.ca-app[data-android][data-device="tablet"] .ca-grid:not([data-density="compact"]),
+.ca-app[data-android][data-bucket="medium"] .ca-grid:not([data-density="compact"]) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 208px), 1fr));
+  gap: clamp(12px, 1.6vw, 20px);
+}
+
+.ca-app[data-android][data-bucket="compact"] .ca-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+  gap: 12px;
+}
+
+.ca-app[data-android][data-bucket="compact"] .ca-wb-head {
+  padding-inline: 12px;
+}
+
+.ca-app[data-android] :is(.ca-panel-col, .ca-player-col, .tb-actions, .tb-titles) {
+  min-width: 0;
+}
+
+.ca-app[data-android] :is(.ca-scroll, .ca-doc-scroll) {
+  overscroll-behavior-y: contain;
+}
+
+@media (orientation: portrait) {
+  /* Keep room for notes below video on tablets. Respect manual resize and PDF mode. */
+  .ca-app[data-android] .ca-wb[data-layout="stacked"]:not([data-stage-capped])
+    > .ca-player-col .ca-stage:not(:has(> .ca-doc-stage)) {
+    width: 100%;
+    max-height: 42dvh;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .ca-app[data-android] .ca-wb-head {
+    padding: 4px 12px 0;
+  }
+
+  .ca-app[data-android] .wb-title {
+    font-size: var(--fs-md);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .ca-app[data-android][data-bucket="medium"] .ca-wb:not([data-panel-collapsed]) .ca-panel-col {
+    flex-basis: clamp(min(252px, 44%), var(--study-panel-width, 42%), 50%);
+  }
+}

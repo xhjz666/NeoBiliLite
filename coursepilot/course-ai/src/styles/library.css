@@ -1,0 +1,1675 @@
+/* 课程库内容：续看 hero、卡片网格、封面、徽标、菜单、空状态与列表视图。 */
+
+/* 「继续学习」hero 卡：最近看的未看完视频，整卡可点直达工作台（断点续播）。 */
+.ca-continue-hero {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 2px 0 28px;
+  /* 细长一条：只是「接着看」的捷径，不该比下面的视频网格更抢眼。 */
+  padding: 0 18px 0 0;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  color: var(--text-1);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.16s var(--ease), box-shadow 0.16s, border-color 0.16s;
+}
+
+@media (hover: hover) {
+.ca-continue-hero:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
+}
+}
+
+.ca-continue-cover {
+  position: relative;
+  width: 142px;
+  height: 80px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  background: var(--stage);
+}
+
+.ca-continue-label {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.ca-continue-title {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--fs-md);
+  line-height: 22px;
+}
+
+.ca-continue-pos {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.ca-continue-pos .ca-continue-pct {
+  color: var(--text-2);
+}
+
+.ca-continue-play {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-pill);
+  /* 课程页唯一的实色主操作。不再呼吸缩放：动个不停的按钮是模板感的来源之一。 */
+  background: var(--accent);
+  color: var(--on-accent);
+  transition: background 0.12s;
+}
+
+@media (hover: hover) {
+.ca-continue-hero:hover .ca-continue-play {
+  background: var(--accent-press);
+  color: var(--on-accent-press);
+}
+}
+
+@media (max-width: 640px) {
+  .ca-continue-hero {
+    gap: 14px;
+    padding-right: 14px;
+  }
+
+  .ca-continue-cover {
+    width: 114px;
+    height: 64px;
+  }
+}
+
+/* 很窄的手机、折叠屏外屏：封面让一点给讲名；看了多少封面上那道细线已经画着，不再写一遍。 */
+@media (max-width: 370px) {
+  .ca-continue-hero {
+    gap: 12px;
+    padding-right: 12px;
+  }
+
+  .ca-continue-cover {
+    width: 96px;
+  }
+
+  .ca-continue-pos .ca-continue-pct {
+    display: none;
+  }
+}
+
+/* 卡片 body 的学习信息行：时长 · 进度 / ✓ 已看完 / 处理中实时进度 / 失败提示。 */
+.ca-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.ca-meta-text {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* 观看进度、「已看完」都是普通信息，用灰阶；强调色只留给可点的主操作。 */
+.ca-meta-text.accent {
+  color: var(--text-2);
+}
+
+.ca-meta-text.ok {
+  color: var(--text-3);
+}
+
+.ca-meta-text.idle {
+  color: var(--text-4);
+}
+
+.ca-meta-text.err {
+  color: var(--status-err);
+}
+
+/* 处理中卡片：mini 进度条（宽 = 流水线整体进度）+ 阶段文案。 */
+.ca-meta-progress {
+  flex: 1 1 auto;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--surface-card-hover);
+  overflow: hidden;
+}
+
+.ca-meta-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--text-strong);
+}
+
+.ca-grid {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  /* auto-fit（而非 auto-fill）：卡片不足以铺满一行时，空轨道会塌缩，
+     卡片拉伸填满宽度。否则侧栏折叠、主区变宽后会在最右侧留出空白轨道。
+     最小列宽按密度档：舒适（默认）240px，紧凑 176px 一排塞更多卡。 */
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+/* 几百讲的课：屏幕外的卡片不排版、不绘制（进入视口附近才画），打开课程页不再卡半秒。
+   auto 让浏览器记住画过一次的真实高度；没画过的先按 220px 占位（各宽度下卡高 165–262px）。
+   content-visibility 自带绘制裁剪：悬停的阴影、焦点框、卡内展开的「⋯」菜单都会被裁掉，
+   所以正在交互的那张卡改回 visible。
+   还没挂上的空格（.ca-slot）是空的，不用它：每个 auto 都要单独跟踪进没进视口、各起一层包含，
+   几百个空格在打开课程那一帧白花 3ms 上下。 */
+.ca-grid > :not(.ca-slot),
+.ca-list > :not(.ca-list-head, .ca-slot) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+.ca-list > :not(.ca-list-head, .ca-slot) {
+  contain-intrinsic-size: auto 64px;
+}
+/* 还没挂上的卡片 / 列表行先占一个空格（ui/ProgressiveItems 的 placeholder）：滚动条一开始就是全长，
+   从视频回来时那张卡也落在自己的位置上。高度跟屏外卡片的估计值一样，换成真卡片时前后不跳。 */
+.ca-grid > .ca-slot {
+  min-height: 220px;
+}
+.ca-list > .ca-slot {
+  min-height: 64px;
+}
+/* 正在交互的那一项：悬停、焦点在里面，或者「⋯」菜单 / 改名框开着（焦点可能已经不在里面）。
+   :has 那条最右边必须带类名（.ca-cell 是 SortableVideoItem 的包裹层，菜单和改名框只在它里面）：
+   写成裸的 `> :has(…)`，浏览器每次重算样式都要对整页每个元素先跑一遍 :has、往下搜整棵子树，
+   打开课程那一帧光这两条就要 2ms 上下（styles/listSelectors.test.ts 会查）。 */
+.ca-grid > :not(.ca-slot):is(:hover, :focus-within),
+.ca-list > :not(.ca-list-head, .ca-slot):is(:hover, :focus-within),
+.ca-grid > .ca-cell:has([data-video-menu][aria-expanded="true"], [role="menu"], .ca-rename),
+.ca-list > .ca-cell:has([data-video-menu][aria-expanded="true"], [role="menu"], .ca-rename) {
+  content-visibility: visible;
+}
+
+/* 同一行卡片等高：拖拽包裹层被网格拉满行高，卡片本身却还是内容高度——
+   标题一行的卡比标题两行的卡矮一截，两列的「信息行 + 底边」参差不齐。
+   让卡片吃满包裹层，标题最多两行、信息行沉底，同一行的基线也就对齐了。 */
+.ca-grid .ca-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.ca-grid .ca-card > button {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.ca-grid .ca-card .ca-thumb {
+  flex: none;
+}
+
+.ca-grid .ca-card .ca-card-body {
+  flex: 1 1 auto;
+}
+
+.ca-grid .ca-card .ca-card-meta:last-child {
+  margin-top: auto;
+}
+
+.ca-grid[data-density="compact"] {
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
+}
+
+/* 只有一两讲时不拉宽：一张封面占满整行太大（首页的课程网格同一个规矩）。
+   张数由课程页数好写在 data-few 上，这里不能用按位置的选择器（styles/listSelectors.test.ts）。 */
+.ca-grid[data-few] {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.ca-grid[data-few][data-density="compact"] {
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+}
+
+@media (hover: hover) {
+  .ca-grid[data-density="compact"] .ca-thumb .dur,
+  .ca-grid[data-density="compact"] .ca-card-title {
+    font-size: var(--fs-sm);
+  }
+}
+
+.ca-card {
+  min-width: 0;
+  /* 不能 overflow:hidden：卡片内绝对定位的「⋯」菜单/重命名框会在窄卡上被裁掉。
+     圆角裁剪职责下放给 .ca-thumb（自身已 overflow:hidden）。 */
+  cursor: pointer;
+  background: var(--bg-panel);
+  /* 静态描边降到 faint：卡片与底已有明度差 + 投影分层，硬描边只在 hover 时出现。 */
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.16s var(--ease), box-shadow 0.16s, border-color 0.16s;
+}
+
+@media (hover: hover) {
+.ca-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
+}
+}
+
+/* 封面图 hover 细微放大（超出部分被 .ca-thumb 的 overflow:hidden 裁掉），
+   与整卡上浮合成统一的「拾起」手感；三处封面（卡片/列表行/续看 hero）行为一致。
+   reduce-motion 下全局过渡被压到 0.01ms，自动退化为静止。 */
+@media (hover: hover) {
+  .ca-thumb img,
+  .row-thumb img,
+  .ca-continue-cover img {
+    transition: transform 0.5s var(--ease);
+  }
+  .ca-card:hover .ca-thumb img,
+  .ca-row:hover .row-thumb img,
+  .ca-continue-hero:hover .ca-continue-cover img {
+    transform: scale(1.05);
+    will-change: transform;
+  }
+}
+
+.ca-thumb {
+  aspect-ratio: 16 / 9;
+  position: relative;
+  overflow: hidden;
+  /* 顶部圆角跟随卡片（卡片本身不再 overflow:hidden），-1px 抵掉卡片边框。 */
+  border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0;
+  background: var(--stage);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+
+/* 悬停快捷播放 affordance：整卡可点，这里只是视觉提示；触屏无 hover 就不显示。 */
+.ca-card-play {
+  opacity: 0;
+  transition: opacity 0.16s var(--ease);
+}
+
+@media (hover: hover) {
+  .ca-card:hover .ca-card-play {
+    opacity: 1;
+  }
+  /* 磨砂只在露出来的那一张上加。藏着（opacity 0）的磨砂照样要单独合成一层：几百讲的课
+     每张卡挂两个，滚动时光合成分层就占掉每帧 15ms 左右。 */
+  .ca-card:hover .ca-card-play-disc {
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+}
+
+/* 处理状态徽标：覆盖在封面左上角（与右下角的时长对角呼应）。 */
+.ca-thumb .st {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 2;
+}
+
+/* 叠在视频画面上的徽标不吃主题变量：深色模式下半透明白底 + 半透明文字对比
+   不达标。与右下角时长角标一致，永远用深色实底 scrim + 高亮文字，状态色留在
+   圆点上（文字 + 圆点双通道，不只靠颜色）。 */
+.ca-thumb .st .ca-badge {
+  background: var(--surface-stage-overlay);
+  color: var(--on-stage);
+}
+
+.ca-thumb .dur {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  color: var(--on-stage);
+  background: var(--surface-stage-overlay);
+  padding: 2px 7px;
+  border-radius: var(--r-xs);
+}
+
+/* 列表缩略图上的「已看完」小勾：窄屏时进度列会被收起，靠它区分看完与没看过。
+   网格卡片不挂——信息行里已经写着「✓ 已看完」。 */
+.row-thumb .done {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--on-stage);
+  background: var(--surface-stage-overlay);
+  padding: 2px 7px;
+  border-radius: var(--r-sm);
+}
+
+.row-thumb .done {
+  left: 4px;
+  bottom: 4px;
+  padding: 2px 4px;
+}
+
+/* 封面底部的「看到哪了」进度条（参考自适应课程库的 ov-bar）。 */
+/* 一根悬在画面里的细线，不贴着封面下沿：贴边的话白色那段会和下面的白卡片连成一片，
+   看着像封面缺了一角。大封面上它和右下角的时长在同一条线上。 */
+.ca-thumb .ov-bar,
+.row-thumb .ov-bar,
+.ca-continue-cover .ov-bar,
+.ca-resume-cover .ov-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 7px;
+  z-index: 3;
+  height: 3px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-scrim);
+}
+
+.ca-thumb .ov-bar {
+  left: 10px;
+  right: 42%;
+  bottom: 17px;
+}
+
+/* 时长前面多一个「存到本机」的小记号：线再短一点，不伸到牌子底下。 */
+.ca-thumb:has(.dur > svg) .ov-bar {
+  right: 56%;
+}
+
+.row-thumb .ov-bar {
+  left: 5px;
+  right: 5px;
+  bottom: 5px;
+}
+
+.ca-thumb .ov-bar > i,
+.row-thumb .ov-bar > i,
+.ca-continue-cover .ov-bar > i,
+.ca-resume-cover .ov-bar > i {
+  display: block;
+  height: 100%;
+  /* 画面上的「看到哪了」用白：首帧什么颜色都有，主题绿压在上面看不清，也不是操作。 */
+  background: var(--on-stage);
+}
+
+.ca-card-body {
+  padding: 12px 14px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ca-card-title {
+  font-size: var(--fs-md);
+  line-height: 22px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  /* 不留一个字挂在第二行（「…机器学 / 习」）。 */
+  text-wrap: pretty;
+}
+
+.ca-badge,
+.ca-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+}
+
+.ca-badge .dot,
+.ca-chip .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.ca-badge.success,
+.ca-chip.done {
+  color: var(--status-ok);
+  background: var(--status-ok-bg);
+}
+
+.ca-badge.success .dot,
+.ca-chip.done .dot {
+  background: var(--status-ok);
+}
+
+.ca-badge.neutral,
+.ca-chip.pending,
+.ca-chip.failed {
+  color: var(--text-3);
+  background: var(--bg-sunken);
+}
+
+.ca-badge.neutral .dot,
+.ca-chip.pending .dot,
+.ca-chip.failed .dot {
+  background: var(--text-4);
+}
+
+.ca-badge.warning,
+.ca-badge.processing,
+.ca-chip.processing {
+  color: var(--status-warn);
+  background: var(--status-warn-bg);
+}
+
+.ca-badge.warning .dot,
+.ca-badge.processing .dot,
+.ca-chip.processing .dot {
+  background: var(--status-warn);
+}
+
+.ca-badge.danger {
+  color: var(--status-err);
+  background: var(--status-err-bg);
+}
+
+.ca-badge.danger .dot {
+  background: var(--status-err);
+}
+
+/* 通用菜单放在 components 层：未分层的规则会压过 Tailwind 工具类（例如给菜单项加
+   flex items-center 横排图标会失效），放进层里后调用方的工具类才能正常覆盖。 */
+@layer components {
+  /* 浮起来的一张小卡：四周留 5px，菜单项是缩进的圆角块（和系统菜单一样），
+     悬停时整块浅底而不是顶到边的一条。 */
+  .ca-menu {
+    overflow: hidden;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--bg-panel);
+    padding: 5px;
+    min-width: 11rem;
+    font-size: var(--fs-body);
+    box-shadow: var(--shadow-pop);
+  }
+
+  .ca-menu-item {
+    display: block;
+    width: 100%;
+    border-radius: calc(var(--r-md) - 4px);
+    padding: 7px 10px;
+    text-align: left;
+    color: var(--text-1);
+    transition: background 0.12s, color 0.12s;
+  }
+
+  /* 图标用次要色，字是主角；危险项的图标跟着字变红。 */
+  .ca-menu-item > svg {
+    color: var(--text-3);
+  }
+
+  .ca-menu-item:hover {
+    background: var(--bg-sunken);
+  }
+
+  .ca-menu-item.danger,
+  .ca-menu-item.danger > svg {
+    color: var(--status-err);
+  }
+
+  .ca-menu-item.danger:hover {
+    background: var(--status-err-bg);
+  }
+
+  .ca-menu-item:disabled {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  .ca-menu-sep {
+    height: 1px;
+    margin: 5px 6px;
+    background: var(--line);
+  }
+}
+
+.ca-empty-state {
+  max-width: 360px;
+  margin: 0 auto;
+  text-align: center;
+  color: var(--text-3);
+}
+
+/* 整页的空状态 / 没读出来：摆在页头和底栏之间的正中。页面自己会滚、量不到剩多高，
+   按窗口高扣掉页头、留白和底栏（约 300px）算；横屏手机只剩一条，按内容的高。 */
+.ca-page-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: max(200px, calc(100dvh - 300px));
+}
+
+.ca-empty-state-title {
+  color: var(--text-1);
+}
+
+.ca-empty-state-description {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-3);
+}
+
+.ca-empty-state-action {
+  margin-top: 14px;
+  display: flex;
+  justify-content: center;
+}
+
+.ca-list {
+  /* 不设 max-width：列表铺满主区宽度。否则宽屏（尤其折叠侧栏后主区变宽）会停在
+     980px 靠左，最右侧留出空白、行「没有铺满」。名称列是 1fr，变宽只是标题更宽。 */
+  display: flex;
+  flex-direction: column;
+}
+
+.ca-list-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px 80px;
+  gap: 16px;
+  /* 右侧留出与行内一致的空间（行尾有绝对定位的「操作」按钮），让表头列与行内列对齐。 */
+  padding: 0 54px 10px 14px;
+  color: var(--text-4);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  border-bottom: 1px solid var(--line);
+}
+
+/* 「进度/时长」表头文字居中。 */
+.ca-list-head .h-dur,
+.ca-list-head .h-progress {
+  text-align: center;
+}
+
+.ca-row {
+  border-bottom: 1px solid var(--line-soft);
+  border-radius: var(--r-md);
+  transition: background 0.12s, box-shadow 0.12s;
+}
+
+@media (hover: hover) {
+.ca-row:hover {
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-card);
+}
+}
+
+.ca-row .row-button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px 80px;
+  gap: 16px;
+  align-items: center;
+  /* 右内边距要盖过行尾绝对定位的「操作」按钮（right:12px + 宽 32px = 44px）再留出间隙，
+     否则右对齐的状态徽标会和三个点按钮重叠。 */
+  padding: 12px 54px 12px 14px;
+  text-align: left;
+}
+
+.row-thumb {
+  width: 80px;
+  height: 45px;
+  border-radius: var(--r-sm);
+  flex: 0 0 auto;
+  position: relative;
+  overflow: hidden;
+  background: var(--stage);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ca-row .row-main {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ca-row .row-name {
+  min-width: 0;
+  display: block;
+}
+
+.ca-row .t {
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-md);
+  line-height: 24px;
+}
+
+.ca-row .s {
+  display: none;
+  margin-top: 2px;
+  color: var(--text-4);
+  font-size: var(--fs-xs);
+}
+
+.ca-row .c-dur {
+  font-family: var(--mono);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 列表「进度」列：已看/看完/未看/处理中/失败五态，居中对齐。 */
+.ca-row .c-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ca-row .c-progress.accent {
+  color: var(--text-2);
+}
+
+.ca-row .c-progress.ok {
+  color: var(--text-3);
+}
+
+.ca-row .c-progress.err {
+  color: var(--status-err);
+}
+
+.ca-row .c-progress.processing .accent {
+  color: var(--text-2);
+}
+
+/* ===== 视频卡片「⋯」：封面上的磨砂小圆钮 =====
+   原先是 44px 的白色方块（.ca-icon-btn 的宽高压过了 h-7/w-7），每张卡都抢在封面上。
+   改成半透明深色磨砂圆钮：精确指针下悬停/聚焦/菜单展开时才出现，触屏常显。 */
+.ca-card .ca-card-more {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-pill);
+  color: var(--on-stage);
+  background: var(--surface-scrim);
+  border: 1px solid var(--chalk-dim);
+  -webkit-backdrop-filter: blur(10px) saturate(1.4);
+  backdrop-filter: blur(10px) saturate(1.4);
+  z-index: 12;
+  transition: opacity var(--dur-fast) var(--ease), background var(--dur-fast);
+}
+
+@media (hover: hover) {
+  .ca-card .ca-card-more:hover {
+    color: var(--on-stage);
+    background: var(--surface-stage-overlay);
+  }
+}
+
+/* 列表行：没有封面可叠，退回行尾的透明图标钮，垂直居中。 */
+.ca-row .ca-card-more {
+  top: 50%;
+  right: 10px;
+  translate: 0 -50%;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  color: var(--text-3);
+  background: transparent;
+  transition: opacity var(--dur-fast) var(--ease), background var(--dur-fast), color var(--dur-fast);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ca-card .ca-card-more,
+  .ca-row .ca-card-more {
+    opacity: 0;
+  }
+  .ca-card:hover .ca-card-more,
+  .ca-card:focus-within .ca-card-more,
+  .ca-row:hover .ca-card-more,
+  .ca-row:focus-within .ca-card-more,
+  .ca-card-more[aria-expanded="true"] {
+    opacity: 1;
+  }
+  /* 藏着的时候不磨砂，露出来才加（理由见 .ca-card-play-disc）；磨砂跟着透明度一起淡入淡出。
+     触屏上一直露着，照旧磨砂。 */
+  .ca-card .ca-card-more {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    transition:
+      opacity var(--dur-fast) var(--ease),
+      background var(--dur-fast),
+      -webkit-backdrop-filter var(--dur-fast),
+      backdrop-filter var(--dur-fast);
+  }
+  .ca-card:hover .ca-card-more,
+  .ca-card:focus-within .ca-card-more,
+  .ca-card .ca-card-more[aria-expanded="true"] {
+    -webkit-backdrop-filter: blur(10px) saturate(1.4);
+    backdrop-filter: blur(10px) saturate(1.4);
+  }
+}
+
+/* ===== 课程库首页（有课程、未选中时）===== */
+/* 课程库首页限宽居中：大屏上三五张课程卡不再全堆在左边、右侧空一大片，
+   与学习面板、设置的居中内容区是同一种对齐。用内边距而不是 max-width 做，
+   滚动条仍贴在主区最右边。 */
+.ca-overview {
+  --overview-gutter: max(34px, calc((100% - 1120px) / 2));
+}
+
+.ca-overview > .ca-topbar,
+.ca-overview > .ca-scroll {
+  padding-left: var(--overview-gutter);
+  padding-right: var(--overview-gutter);
+}
+
+.ca-overview > .ca-topbar {
+  padding-top: 44px;
+  padding-bottom: 12px;
+}
+
+/* 操作和统计行坐在同一条线上，不浮在标题与统计之间。 */
+.ca-overview > .ca-topbar > .tb-actions {
+  align-self: flex-end;
+  margin-bottom: 4px;
+}
+
+.ca-overview > .ca-scroll {
+  padding-top: 28px;
+  padding-bottom: 64px;
+}
+
+.ca-overview-section {
+  margin-bottom: 44px;
+}
+
+.ca-overview-section:last-child {
+  margin-bottom: 0;
+}
+
+/* 继续学习：每门课一张横卡，封面 + 课程名 + 视频名 + 位置。
+   auto-fit：两三张时一起铺满整行，不在右边留空轨道。只有一张时是「翻开的那一页」：
+   画面占左边三分之一、铺到卡边，右边写课程、视频名（衬线大字）、看到哪，和唯一的主操作。 */
+.ca-resume-row {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+
+.ca-resume-card {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  text-align: left;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-card);
+  transition: box-shadow 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+
+.ca-resume-cover {
+  position: relative;
+  flex: 0 0 auto;
+  width: 128px;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--board);
+}
+
+.ca-resume-play {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  color: var(--on-stage);
+}
+
+.ca-resume-play > svg {
+  box-sizing: content-box;
+  padding: 8px;
+  border-radius: var(--r-pill);
+  background: var(--surface-scrim);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  transition: transform 0.2s var(--ease), background 0.2s;
+}
+
+.ca-resume-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ca-resume-course {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--fs-xs);
+  line-height: 18px;
+  color: var(--text-muted);
+}
+
+/* 课程颜色的小方片：侧栏、继续学习、课程卡都用它认课。 */
+.ca-tone-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.ca-resume-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 3px;
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.ca-resume-foot {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.ca-resume-pos {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  line-height: 18px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ca-resume-track,
+.ca-resume-go {
+  display: none;
+}
+
+/* 只有一门在看时，这张卡就是这一页的主角：封面贴左边，写着时间的按钮在右下角。
+   手机竖屏放不下，照旧是一张小卡（封面上有播放钮）。 */
+@media (min-width: 521px) {
+  .ca-resume-row[data-single] .ca-resume-card {
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .ca-resume-row[data-single] .ca-resume-cover {
+    width: clamp(256px, 36%, 372px);
+    border-radius: 0;
+  }
+
+  /* 右边已经有写着时间的按钮，画面上不再压一个圆钮挡住首帧。 */
+  .ca-resume-row[data-single] .ca-resume-play,
+  .ca-resume-row[data-single] .ov-bar,
+  .ca-resume-row[data-single] .ca-resume-pos > .at {
+    display: none;
+  }
+
+  .ca-resume-row[data-single] .ca-resume-body {
+    padding: 24px 28px 22px;
+  }
+
+  .ca-resume-row[data-single] .ca-resume-course {
+    font-size: var(--fs-sm);
+    line-height: 20px;
+  }
+
+  .ca-resume-row[data-single] .ca-resume-title {
+    margin-top: 8px;
+    font-size: var(--fs-heading);
+    line-height: 34px;
+    letter-spacing: -0.006em;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .ca-resume-row[data-single] .ca-resume-foot {
+    gap: 14px;
+    margin-top: auto;
+    padding-top: 16px;
+  }
+
+  .ca-resume-row[data-single] .ca-resume-pos {
+    flex: none;
+  }
+
+  .ca-resume-row[data-single] .ca-resume-track {
+    display: block;
+    flex: 1;
+    min-width: 40px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--surface-card-active);
+    overflow: hidden;
+  }
+
+  .ca-resume-track > i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--text-strong);
+  }
+
+  .ca-resume-row[data-single] .ca-resume-go {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    margin-left: 10px;
+    padding: 0 18px 0 15px;
+    border-radius: var(--r-md);
+    font-size: var(--fs-sm);
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+    color: var(--on-accent);
+    background: var(--accent);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.1),
+      inset 0 -1px 0 rgb(0 0 0 / 0.14);
+    transition: background 0.16s var(--ease);
+  }
+}
+
+/* 全部课程：封面拼贴（前四集首帧 2×2；不足四集取一张；没有视频按课程名着色）。 */
+.ca-course-grid {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+/* 三门课及以上时改用 auto-fit：一行没排满也把卡片拉宽铺满，不在右边留一条空轨道。
+   只有一两门课时保持 auto-fill——否则仅有的一张卡会被拉成整行那么宽。 */
+.ca-course-grid:has(> :nth-child(3)) {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.ca-course-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.16s var(--ease), box-shadow 0.16s, border-color 0.16s;
+}
+
+.ca-course-cover {
+  position: relative;
+  /* 显式写满宽：卡片是 flex 纵向排列的 <button>，WebKit 18 及以前不会把它的子项拉满，
+     aspect-ratio 拿不到宽度，封面塌成一行字那么高（macOS 14/15、iOS 17/18 上整块封面消失）。 */
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  display: grid;
+  gap: 2px;
+  overflow: hidden;
+  background: var(--bg-sunken);
+}
+
+.ca-course-cover[data-tiles="4"] {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+/* 还没有视频封面的课程：一张有意设计的占位封面。
+   此前是中性灰底 + 衬线灰字，和旁边的四宫格拼图卡并排时像「图没加载出来」。
+   现在底色取用户给这门课标的颜色（淡淡一层，color 由 colorStyle 写在元素上），
+   左上一个图标、左下课程名，课程名用界面字体。
+   这不是当初去掉的「按课程名随机取色相」：颜色是用户自己标的，与侧栏的文件夹图标同色；
+   没标颜色的课仍是中性灰。 */
+.ca-course-cover[data-tiles="0"] {
+  grid-template-rows: auto 1fr;
+  place-items: start;
+  padding: 16px 18px;
+  color: var(--text-3);
+  background: var(--bg-sunken);
+}
+
+.ca-course-cover[data-tiles="0"][data-color] {
+  background: color-mix(in srgb, currentColor 13%, var(--bg-panel));
+}
+
+.ca-course-glyph {
+  width: 22px;
+  height: 22px;
+  opacity: 0.75;
+}
+
+.ca-course-cover[data-tiles="0"] .ca-course-initial {
+  align-self: end;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  max-width: 92%;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text-2);
+  text-shadow: none;
+}
+
+.ca-course-cover[data-tiles="0"][data-color] .ca-course-initial {
+  color: color-mix(in srgb, currentColor 55%, var(--text-1));
+}
+
+.ca-course-tile {
+  position: relative;
+  overflow: hidden;
+}
+
+.ca-course-initial {
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--chalk);
+  text-shadow: 0 2px 14px rgb(0 0 0 / 0.18);
+}
+
+.ca-course-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 18px 18px;
+}
+
+.ca-course-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.ca-course-meta {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 进度是「看了多少」的事实，用墨色；主题色只给操作。 */
+.ca-course-progress {
+  margin-top: 12px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border-faint);
+}
+
+.ca-course-progress > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text-strong);
+}
+
+@media (hover: hover) {
+  .ca-resume-card:hover,
+  .ca-course-card:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-card-hover);
+  }
+  .ca-resume-card:hover .ca-resume-play > svg {
+    background: var(--surface-stage-overlay);
+  }
+  .ca-resume-card:hover .ca-resume-go {
+    background: var(--accent-press);
+    color: var(--on-accent-press);
+  }
+  .ca-course-tile img,
+  .ca-resume-cover img {
+    transition: transform 0.5s var(--ease);
+  }
+  .ca-course-card:hover .ca-course-tile img,
+  .ca-resume-card:hover .ca-resume-cover img {
+    transform: scale(1.05);
+  }
+}
+
+/* 打开了「⋯」菜单的那一项要压过后面的卡片：卡片悬停上浮和拖拽包裹层的
+   transform 都会各自建层叠上下文，菜单的 z-index 出不了自己那张卡，否则会被
+   下一行的卡片盖住（最后的「删除」首当其冲）。 */
+.ca-grid > .ca-cell:has([data-video-menu][aria-expanded="true"]),
+.ca-list > .ca-cell:has([data-video-menu][aria-expanded="true"]) {
+  position: relative;
+  z-index: 30;
+}
+
+/* ---------- 课程内文件夹 ---------- */
+
+/* 文件夹卡的「封面」：与视频卡同比例，网格对得齐；中间一个（可着色的）文件夹图标。 */
+.ca-folder-thumb {
+  background: var(--bg-sunken);
+  color: var(--text-3);
+}
+
+.ca-folder-icon {
+  color: var(--text-3);
+}
+
+/* 有视频的文件夹：封面是里面前几个视频的拼图（与课程卡同一套语言），比例仍随视频卡 16:9，网格行对得齐。
+   瓦片用绝对定位按百分比摆，不用 grid 的 fr 行：容器高度来自 aspect-ratio，WebKit 18（macOS 15 的
+   WKWebView）里单行 1fr 的网格会塌成 0 高，子文件夹（视频少、一两张瓦片）就没了封面。
+   视频卡的封面图本来就是 absolute 铺满，这条路在各引擎上都可靠。 */
+.ca-folder-cover {
+  display: block;
+  background: var(--bg-sunken);
+}
+
+.ca-folder-cover > .ca-course-tile {
+  position: absolute;
+  inset: 0;
+}
+
+/* 2 张：左右各半。 */
+.ca-folder-cover[data-tiles="2"] > :nth-child(1) { right: calc(50% + 1px); }
+.ca-folder-cover[data-tiles="2"] > :nth-child(2) { left: calc(50% + 1px); }
+
+/* 3 张：左边一大张，右边上下两小张。 */
+.ca-folder-cover[data-tiles="3"] > :nth-child(1) { right: calc(100% / 3 + 1px); }
+.ca-folder-cover[data-tiles="3"] > :nth-child(2) { left: calc(200% / 3 + 1px); bottom: calc(50% + 1px); }
+.ca-folder-cover[data-tiles="3"] > :nth-child(3) { left: calc(200% / 3 + 1px); top: calc(50% + 1px); }
+
+/* 4 张：2×2。 */
+.ca-folder-cover[data-tiles="4"] > :nth-child(1) { right: calc(50% + 1px); bottom: calc(50% + 1px); }
+.ca-folder-cover[data-tiles="4"] > :nth-child(2) { left: calc(50% + 1px); bottom: calc(50% + 1px); }
+.ca-folder-cover[data-tiles="4"] > :nth-child(3) { right: calc(50% + 1px); top: calc(50% + 1px); }
+.ca-folder-cover[data-tiles="4"] > :nth-child(4) { left: calc(50% + 1px); top: calc(50% + 1px); }
+
+/* 左下角的文件夹角标：没标颜色是半透明深底白图标，标了颜色就用那个颜色。 */
+.ca-folder-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 1;
+  height: 22px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--r-sm);
+  background: var(--surface-stage-overlay);
+  color: var(--on-stage);
+  backdrop-filter: blur(6px);
+}
+
+/* 列表行的小缩略图：角标缩小、贴角。 */
+.row-thumb .ca-folder-badge {
+  left: 4px;
+  bottom: 4px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+}
+
+.row-thumb .ca-folder-badge svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* 卡片、列表行上的一圈框（选中、拖放目标）画在里面：画在外面（outline）会被
+   content-visibility 裁掉，只剩四个角。 */
+article.ca-card[data-selected]::after,
+.ca-folder[data-drop-target]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: calc(var(--r-lg) - 1px);
+  box-shadow: inset 0 0 0 1px var(--text-strong);
+  pointer-events: none;
+}
+
+/* 拖着视频悬停在文件夹上：描一圈强调色，表示松手就放进去。 */
+.ca-folder[data-drop-target] {
+  border-color: var(--accent);
+}
+.ca-folder[data-drop-target]::after {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* ---------- 就地改名（library/RenameField） ----------
+   输入框盖在原来写名字的地方，字的起点也对齐；封面留着，看得见在改哪一个。 */
+.ca-card[data-renaming] .ca-card-body,
+.ca-row[data-renaming] :is(.row-name, .c-progress, .c-dur) {
+  visibility: hidden;
+}
+
+/* 封面底边那一排（时长、进度线）在矮卡上会被输入框压住半截，和播放钮一起先收起。 */
+.ca-card[data-renaming] :is(.dur, .ov-bar, .ca-card-play-disc) {
+  visibility: hidden;
+}
+
+/* 行尾的「⋯」只藏起来、不 display:none：改完焦点还要回到它上面。 */
+.ca-row[data-renaming] .ca-card-more {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ca-rename {
+  position: absolute;
+  z-index: 13;
+  display: flex;
+  pointer-events: none;
+}
+
+.ca-rename-box {
+  pointer-events: auto;
+}
+
+.ca-rename-input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-input);
+  outline: none;
+}
+
+.ca-rename-acts {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ca-rename-acts > button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+}
+
+.ca-rename-acts > button:last-child {
+  color: var(--text-strong);
+}
+
+.ca-rename-acts > button:disabled {
+  opacity: 0.4;
+}
+
+@media (hover: hover) {
+  .ca-rename-acts > button:not(:disabled):hover {
+    background: var(--surface-card-hover);
+  }
+}
+
+/* 卡片：封面是 16:9，上内边距按宽度算正好让开它；放不下就往上长、压住封面底边一点。 */
+.ca-card > .ca-rename {
+  inset: 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-top: 56.25%;
+}
+
+.ca-card > .ca-rename > .ca-rename-box {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 6px 6px 4px;
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+  background: var(--surface-card);
+}
+
+/* 列表行：从名字那一格开始，到行尾为止。 */
+.ca-row > .ca-rename {
+  inset: 0 10px 0 102px;
+  align-items: center;
+}
+
+.ca-row > .ca-rename > .ca-rename-box {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 480px;
+}
+
+@media (pointer: coarse) {
+  .ca-rename-input {
+    height: 40px;
+  }
+
+  .ca-rename-acts > button {
+    width: 44px;
+    height: 36px;
+  }
+}
+
+/* 文件夹里的副标题：课程名 › 第2章 · 3 个视频（打开的那个文件夹就是上面的标题，不再写）。 */
+.ca-crumbs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  /* 按钮左边有 3px 内边距（悬停底色用），往回收一点，字和标题对齐。 */
+  margin-left: -3px;
+  overflow: hidden;
+}
+/* 截断由面包屑自己管；外面那层再裁一刀，会把往回收的 3px（悬停底色的左边）削掉。 */
+.tb-titles .sub:has(.ca-crumbs) {
+  overflow: visible;
+}
+
+/* 窄屏副标题本来就允许折行：面包屑也跟着折，别截掉。 */
+.ca-app[data-bucket="compact"] .ca-crumbs,
+.ca-app[data-bucket="medium"] .ca-crumbs {
+  flex-wrap: wrap;
+}
+
+.ca-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ca-crumb button {
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--r-xs);
+  padding: 0 3px;
+  color: var(--text-2);
+}
+
+@media (hover: hover) {
+.ca-crumb button:hover {
+  color: var(--text-1);
+  background: var(--surface-card-hover);
+}
+}
+
+.ca-crumb-drop.on button {
+  color: var(--accent-text);
+  background: var(--accent-weak);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* 「移动到…」里的目标列表。 */
+.ca-move-option {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 12px;
+  text-align: left;
+  font-size: var(--fs-sm);
+  color: var(--text-1);
+}
+
+@media (hover: hover) {
+.ca-move-option:hover:not(:disabled) {
+  background: var(--surface-card-hover);
+}
+}
+
+/* 选中的目标文件夹：中性选中底（选中态不用主题色）。 */
+.ca-move-option.on {
+  background: var(--surface-card-active);
+  color: var(--text-strong);
+}
+
+.ca-move-option:disabled {
+  color: var(--text-faint);
+}
+
+.ca-move-here {
+  margin-left: auto;
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+
+/* ---------- 批量选择 ---------- */
+
+/* 选择模式下的勾选框：网格卡片放右上角（「⋯」按钮的位置，此时它已隐藏；左上角留给状态徽标）。 */
+.ca-select-mark {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  border: 1.5px solid var(--on-stage);
+  background: var(--surface-stage-scrim);
+  color: var(--on-accent);
+  pointer-events: none;
+}
+
+.ca-row .ca-select-mark {
+  top: 50%;
+  left: auto;
+  right: 18px;
+  transform: translateY(-50%);
+  /* 没勾上时全靠这圈边认出能勾，用控件那档描边。 */
+  border-color: var(--border-control);
+  background: var(--surface-input);
+}
+
+.ca-select-mark[data-on] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* 选中的卡片：一圈墨色框（里面那 1px 见上面的 ::after）。 */
+article.ca-card[data-selected] {
+  border-color: var(--text-strong);
+}
+
+/* 列表行紧挨着：选中用中性底，而不是一圈圈描边叠在一起。 */
+.ca-row[data-selected] {
+  background: var(--surface-card-active);
+}
+
+
+/* 底部的批量操作条：贴在主栏底部，选择模式下常驻。 */
+.ca-select-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0 16px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-pop);
+}
+
+/* 手机：多选时助手浮球收起（design.css 的 body[data-bottom-bar]），操作条铺满一行。 */
+.ca-app[data-shell="stacked"] .ca-select-bar {
+  flex-wrap: nowrap;
+}
+
+.ca-select-count {
+  margin-right: auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 6px;
+  /* 挤不下时宁可省略，也不要竖着一字一行。 */
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  color: var(--text-1);
+}
+
+/* ---------- 课程页搜索结果 ---------- */
+
+/* 与列表视图同一套语言：不套卡片框，条目之间一道发丝线。 */
+.ca-search-results {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 16px;
+}
+
+.ca-search-hit {
+  padding: 8px 0 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.ca-search-hit:last-child {
+  border-bottom: 0;
+}
+
+.ca-search-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px;
+  border-radius: var(--r-sm);
+  text-align: left;
+}
+
+.ca-search-title {
+  display: block;
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ca-search-path {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.ca-search-line {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  text-align: left;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+@media (hover: hover) {
+.ca-search-head:hover,
+.ca-search-jump:hover {
+  background: var(--surface-card-hover);
+}
+}
+
+.ca-search-tag {
+  flex: none;
+  min-width: 3.2em;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.ca-search-jump .ca-search-tag {
+  color: var(--accent-text);
+}
+
+/* 命中的字：中性淡底（和笔记查找同一写法），主题色留给同一行里可点的时间戳。 */
+.ca-search-results mark {
+  border-radius: 2px;
+  padding: 0 1px;
+  background: var(--surface-card-active);
+  box-shadow: 0 0 0 1px var(--line-quiet);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.ca-search-more {
+  margin: 2px 0 0 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
