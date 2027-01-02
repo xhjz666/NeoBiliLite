@@ -15,8 +15,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      # 本仓库是 SHA-256 对象格式（extensions.objectFormat=sha256），actions/checkout
+      # 直接按提交号 fetch 会报 "couldn't find remote ref"；沿用 ios-ipa.yml 的做法：
+      # 用 GitHub 的 codeload 接口按 sha 拉源码 tar.gz 再解包。
+      - name: Fetch source
+        run: |
+          set -e
+          curl -fsSL \
+            -H "Authorization: token ${{ github.token }}" \
+            "https://codeload.github.com/${{ github.repository }}/tar.gz/${{ github.sha }}" \
+            -o "$RUNNER_TEMP/src.tar.gz"
+          tar -xzf "$RUNNER_TEMP/src.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
+          ls -la "$GITHUB_WORKSPACE"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
