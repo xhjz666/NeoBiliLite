@@ -88,7 +88,7 @@ import org.json.JSONObject
 private sealed interface StudyDest {
     data object Home : StudyDest
     data class Course(val id: Long) : StudyDest
-    data class Lecture(val id: Long) : StudyDest
+    data class Lecture(val id: Long, val courseId: Long) : StudyDest
     data object Review : StudyDest
     data object WrongBook : StudyDest
 }
@@ -112,11 +112,11 @@ fun StudyTabScreen(
             is StudyDest.Course -> StudyCourseScreen(
                 ctx = ctx, courseId = d.id,
                 onBack = { dest = StudyDest.Home },
-                onOpenLecture = { dest = StudyDest.Lecture(it) },
+                onOpenLecture = { dest = StudyDest.Lecture(it, d.id) },
             )
             is StudyDest.Lecture -> StudyLectureScreen(
                 ctx = ctx, lectureId = d.id,
-                onBack = { dest = StudyDest.Home }, // 返回学习首页（也可由上层按 course 打开）
+                onBack = { dest = StudyDest.Course(d.courseId) },
                 onPlayBili = onPlayBili,
             )
             StudyDest.Review -> StudyReviewScreen(
