@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -152,24 +153,35 @@ fun LiquidGlassHost(
     val liquidState = rememberLiquidState()
     val on = LiquidGlass.enabled && active
     state.active = on
-
+    // v3.7.2：真正的「代码级照搬」。PiliGlass 的 Glass 是用 Flutter 的
+    // BackdropFilter 把**整个背后画面**丢进 GLSL；Compose 没有公开的 backdrop，
+    // 于是这里照 Haze 的做法：把宿主内容录进一个 GraphicsLayer（= 背景快照），
+    // 玻璃面板再把这个快照画进自己的 RenderEffect 图层里 —— 这样 AGSL 拿到的
+    // 就是真实背景像素，而不是第三方库自带的近似着色器。
+    val backdrop = rememberGraphicsLayer()
+    state.layer = backdrop
     CompositionLocalProvider(
         LocalLiquidGlass provides state,
         LocalLiquidState provides if (on) liquidState else null,
     ) {
         Box(
-            modifier
-                .onGloballyPositioned {
-                    state.sourceOffset = it.positionInWindow()
-                    state.sourceSize = it.size
-                }
+            modifier.onGloballyPositioned {
+                state.sourceOffset = it.positionInWindow()
+                state.sourceSize = it.size
+            }
         ) {
-            // v3.7.0: 内容区重新标记为采样源。没有 liquefiable 就没有可采样的背景，
-            // 玻璃会退化成半透明色块（这正是底栏「一点都不像 PiliGlass」的根因）。
             Box(
-                Modifier.fillMaxSize().then(
-                    if (on) Modifier.liquefiable(liquidState) else Modifier
-                )
+                Modifier
+                    .fillMaxSize()
+                .drawWithContent {
+                    backdrop.record(
+                        size = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                    ) {
+                        this@drawWithContent.drawContent()
+                    }
+                    drawLayer(backdrop)
+                }
+                    .then(if (on) Modifier.liquefiable(liquidState) else Modifier)
             ) { content() }
             // 玻璃面板：不录进背景层，避免自我引用
             Box(Modifier.fillMaxSize()) { overlay() }
@@ -245,16 +257,17 @@ data class GlassStyle(
                     cornerRadius = radius, shadow = shellShadow,
                     rimOpacity = 0.6f,
                 )
+                // v3.7.2: 数值原样照搬 PiliGlass「极致」档（UiGlass）：
+                //   shellAlpha 0.30 / shellBlur 3 / saturation 1.95 / refraction 24+24 /
+                //   rim 0.75 / shellShadow(0x14000000, y2, blur8)
+                // 之前用第三方库时这些值观感对不上（库的 blur 语义不同），现在走的是
+                // PiliGlass 自己的着色器 + RenderEffect 模糊，可以直接用原值。
                 else -> GlassStyle(
-                    // v3.7.1: blur 3 在 Compose 的 liquid 里等于「几乎没模糊」——页面上的
-                    // 黑字会以灰条的形式透出来，看着脏。参考 iOS 26 的 Dock，真正的磨砂
-                    // 需要 ~14dp 的模糊，再配合 1.8 的饱和度把透出来的色块揉成柔光。
-                    blurSigma = 14f, saturation = 1.8f, tintAlpha = 0.30f,
+                    blurSigma = 3f, saturation = 1.95f, tintAlpha = 0.30f,
                     cornerRadius = radius, shadow = shellShadow,
                     rimOpacity = 0.75f,
-                    // 折射收敛一些：24 在中文标签旁边会拧出明显的波浪，容易显得"廉价"。
-                    refractionHeight = if (refraction) 12f else 0f,
-                    refractionAmount = if (refraction) 12f else 0f,
+                    refractionHeight = if (refraction) 24f else 0f,
+                    refractionAmount = if (refraction) 24f else 0f,
                 )
             }
         }
@@ -497,15 +510,12 @@ fun LiquidGlassPanel(
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val state = LocalLiquidGlass.current
-    val liquidState = LocalLiquidState.current
+    val backdrop = state?.layer
     val active = LiquidGlass.enabled && state?.active == true
-    // v3.7.0：重新打开真实背景采样。
-    // v3.6.2 曾把它硬关掉（useLiquid = false），结果底栏变成「不透明色块 + 描边」，
-    // 和 PiliGlass 完全不是一回事——用户反复说「不像 PiliGlass」的根因就在这里。
-    // 之前真机翻车的原因已定位：采样源节点没打 liquefiable（宿主里漏了），
-    // 玻璃节点采不到东西就画成透明。现在宿主已补上 liquefiable，并且下面
-    // 始终垫一层兜底底色，任何情况下都不会出现「内容整块消失」。
-    val useLiquid = active && sampling && liquidState != null
+    // v3.7.2：走自己的图层渲染（PiliGlass 原版管线）：
+    //   背景快照(宿主录制) → RenderEffect(模糊 → AGSL 透镜) → tint → 内容 → rim
+    // 不再用第三方 liquid 库 —— 它的着色器不是 PiliGlass 的，观感对不上。
+    val useBackdrop = active && sampling && backdrop != null && LiquidGlass.gpuAvailable
     val density = LocalDensity.current
     val colorScheme = MaterialTheme.colorScheme
     val dark = BiliTheme.dark
@@ -516,41 +526,47 @@ fun LiquidGlassPanel(
     val fallbackColor = tintBase.copy(
         alpha = (style.tintAlpha * alpha).coerceIn(0.55f, 0.97f)
     )
+    val renderer = remember(style) { GlassRenderer(style) }
+    var panelPos by remember { mutableStateOf(Offset.Zero) }
+    val radiusPx = with(density) { style.cornerRadius.toPx() }
 
-    Box(modifier) {
+    Box(modifier.onGloballyPositioned { panelPos = it.positionInWindow() }) {
         // 1) 形状外阴影（GlassShadowPainter：evenOdd 挖空形状内部，绝不给玻璃内部压黑）
         val shadow = style.shadow
         if (!dark && shadow != null && shadow.color.alpha > 0f) {
             Box(Modifier.matchParentSize().drawBehind { drawGlassOuterShadow(shadow, shape) })
         }
 
-        // 2) 兜底底色：永远垫在下面。真采样生效时会被玻璃覆盖，
-        //    采样不可用 / 首帧 / 降级时它就是玻璃的底色，不会出现透明空洞。
-        Box(
-            Modifier.matchParentSize().clip(shape).background(
-                if (useLiquid) tintBase.copy(alpha = (style.tintAlpha * alpha).coerceIn(0.35f, 0.97f))
-                else fallbackColor
-            )
-        )
-
-        // 3) 背景采样 + 模糊 + 折射（liquid 库：API31+ 模糊，API33+ 折射/色散）
-        if (useLiquid) {
+        // 2) 背景：真玻璃采样 or 兜底底色
+        if (useBackdrop) {
             Box(
                 Modifier
                     .matchParentSize()
-                    .liquid(liquidState!!) {
-                        frost = style.blurSigma.dp
+                    .graphicsLayer {
+                        clip = true
                         this.shape = targetShape
-                        // PiliGlass 的折射量(dp) → liquid 的 0..1 强度
-                        refraction = (style.refractionAmount / 40f).coerceIn(0f, 0.65f)
-                        curve = if (style.depthEffect) 0.95f else 0.72f
-                        edge = if (style.refractionHeight > 0f && style.rimOpacity > 0f) 0.14f else 0f
-                        tint = glassTint
-                        saturation = style.saturation
-                        dispersion = style.chromaticAberration.coerceIn(0f, 0.5f)
-                        contrast = 1f
+                        renderEffect = renderer
+                            .build(
+                                size.width.roundToInt(), size.height.roundToInt(),
+                                density.density, radiusPx
+                            )
+                            ?.asComposeRenderEffect()
+                    }
+                    .drawBehind {
+                        val dx = panelPos.x - state!!.sourceOffset.x
+                        val dy = panelPos.y - state.sourceOffset.y
+                        translate(left = -dx, top = -dy) { drawLayer(backdrop!!) }
                     }
             )
+        } else {
+            Box(
+                Modifier.matchParentSize().clip(shape).background(fallbackColor)
+            )
+        }
+
+        // 3) tint（PiliGlass 在滤镜之后、内容之前画那层着色）
+        if (useBackdrop && tintAlpha > 0.001f) {
+            Box(Modifier.matchParentSize().clip(shape).background(glassTint))
         }
 
         // 4) 内容

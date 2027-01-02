@@ -12,3 +12,4 @@ ios/DerivedData/
 ios/NeoBiliLite.xcodeproj/
 ios/NeoBiliLite/Info.plist
 *.log
+*.hprof
